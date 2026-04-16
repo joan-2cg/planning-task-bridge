@@ -37,7 +37,7 @@ async def get_stats(
         plane_service = PlaneService(db)
         stats = await plane_service.get_project_analytics()
         
-        if stats.total_issues == 0:
+        if stats.totalIssues == 0:
             logger.info("🗄️ DB vacía. Programando sincronización en segundo plano")
             # Evitar sincronización síncrona que bloquea la UI; lanzar background task
             background_tasks.add_task(run_sync_in_background)
@@ -127,9 +127,9 @@ async def list_modules(
                     "id": m.id,
                     "name": m.name,
                     "description": m.description or "",
-                    "total_issues": total,
-                    "completed_issues": completed,
-                    "progress_percentage": progress,
+                    "totalIssues": total,
+                    "completedIssues": completed,
+                    "progressPercentage": progress,
                     "syncDate": m.sync_date.replace(tzinfo=timezone.utc).isoformat() if m.sync_date else None
                 })
             except Exception as module_error:
@@ -139,16 +139,16 @@ async def list_modules(
                         "id": m.id,
                         "name": m.name or "Unknown",
                         "description": getattr(m, 'description', None) or "",
-                        "total_issues": 0,
-                        "completed_issues": 0,
-                        "progress_percentage": 0,
+                        "totalIssues": 0,
+                        "completedIssues": 0,
+                        "progressPercentage": 0,
                         "syncDate": m.sync_date.replace(tzinfo=timezone.utc).isoformat() if hasattr(m, 'sync_date') and m.sync_date else None,
                         "error": str(module_error)
                     })
                 except:
                     pass
         # Ordenar: Por progreso (Desc) y luego por nombre (Asc)
-        result.sort(key=lambda x: (-x['progress_percentage'], x['name'].lower()))
+        result.sort(key=lambda x: (-x['progressPercentage'], x['name'].lower()))
         
         logger.info(f"📚 [MODULES] GET /modules - {len(result)}/{len(modules)} módulos retornados exitosamente")
         return {"status": "success", "data": result}
@@ -530,9 +530,9 @@ async def get_tasks_by_module(
                     "id": getattr(module, 'id', 'unknown'),
                     "name": getattr(module, 'name', 'Unknown'),
                     "description": getattr(module, 'description', None) or "",
-                    "total_tasks": len(tasks),
-                    "completed_tasks": completed,
-                    "progress_percentage": progress,
+                    "totalIssues": len(tasks),
+                    "completedIssues": completed,
+                    "progressPercentage": progress,
                     "tasks": tasks_data
                 })
                 
@@ -540,7 +540,7 @@ async def get_tasks_by_module(
                 logger.error(f"❌ Error procesando módulo {getattr(module, 'id', '?')}: {module_err}", exc_info=True)
         
         # Ordenar: Por progreso (Desc) y luego por nombre (Asc)
-        result_modules.sort(key=lambda x: (-x['progress_percentage'], x['name'].lower()))
+        result_modules.sort(key=lambda x: (-x['progressPercentage'], x['name'].lower()))
         
         logger.info(f"✅ GET /tasks-by-module: {len(result_modules)} módulos, {total_tasks} tareas")
         
@@ -648,9 +648,9 @@ async def get_tasks_filtered(
                     "id": module.id,
                     "name": module.name,
                     "description": module.description,
-                    "total_tasks": len(filtered_tasks),
-                    "completed_tasks": completed,
-                    "progress_percentage": progress,
+                    "totalIssues": len(filtered_tasks),
+                    "completedIssues": completed,
+                    "progressPercentage": progress,
                     "tasks": tasks_data
                 })
         

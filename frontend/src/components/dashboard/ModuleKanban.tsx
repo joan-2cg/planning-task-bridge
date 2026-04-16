@@ -8,9 +8,10 @@ import { planeService, PlaneModule, ModuleIssue, ModuleStats } from '../../api/p
 interface ModuleKanbanProps {
   module: PlaneModule;
   onBack?: () => void;
+  refreshTrigger?: number;
 }
 
-const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
+const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack, refreshTrigger }) => {
   const [issues, setIssues] = useState<ModuleIssue[]>([]);
   const [stats, setStats] = useState<ModuleStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -18,7 +19,7 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
 
   useEffect(() => {
     loadModuleData();
-  }, [module.id]);
+  }, [module.id, refreshTrigger]);
 
   const loadModuleData = async () => {
     try {
@@ -67,42 +68,62 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
     return 'bg-slate-100 text-slate-700';
   };
 
-  // State display names in Spanish
-  const getStateLabel = (stateName: string) => {
-    const labels: Record<string, string> = {
-      'BACKLOG': '📋 Pendiente',
-      'BLOCKED': '🚧 Bloqueado',
-      'PLANNED': '🎯 Planeado',
-      'IN PROGRESS': '⚙️ En Progreso',
-      'IN REVIEW': '👀 En Revisión',
-      'CERTIFIED': '✅ Certificado',
-      'CANCELLED': '❌ Cancelado'
-    };
-    return labels[stateName] || stateName;
-  };
-
-  // Group issues by exact state name
-  const stateOrder = ['BACKLOG', 'BLOCKED', 'PLANNED', 'IN PROGRESS', 'IN REVIEW', 'CERTIFIED', 'CANCELLED'];
+  // Group issues by exact statusGroup for perfect match with top stats
+  const stateOrder = ['backlog', 'unstarted', 'started', 'blocked', 'completed', 'cancelled'];
   const groupedIssues: Record<string, ModuleIssue[]> = {};
 
-  // Initialize with empty arrays to keep order
   stateOrder.forEach(state => {
     groupedIssues[state] = [];
   });
 
   issues.forEach(issue => {
+    // Especial: 'En Revisión' a menudo pertenece a 'started', pero si quieren verlo separado 
+    // lo separamos si el nombre contiene "review" o "revisión".
     const sName = issue.state.toUpperCase();
-    if (groupedIssues[sName]) {
-      groupedIssues[sName].push(issue);
+    let group = (issue.statusGroup || 'backlog').toLowerCase();
+    
+    if (sName.includes('REVIEW') || sName.includes('REVISIÓN')) {
+       group = 'review';
+       if (!groupedIssues['review']) groupedIssues['review'] = [];
+    }
+
+    if (sName.includes('BLOCK') || sName.includes('BLOQUEA')) {
+       group = 'blocked';
+       if (!groupedIssues['blocked']) groupedIssues['blocked'] = [];
+    }
+    
+    if (groupedIssues[group]) {
+      groupedIssues[group].push(issue);
     } else {
-      // Catch-all for extra unexpected states
-      if (!groupedIssues[sName]) groupedIssues[sName] = [];
-      groupedIssues[sName].push(issue);
+      if (!groupedIssues[group]) groupedIssues[group] = [];
+      groupedIssues[group].push(issue);
     }
   });
 
-  // Unique columns in case there are extras
-  const activeColumns = [...new Set([...stateOrder, ...Object.keys(groupedIssues)])];
+  // State display names in Spanish
+  const getStateLabel = (stateName: string) => {
+    const labels: Record<string, string> = {
+      'backlog': '📋 Backlog',
+      'unstarted': '🎯 Planeado',
+      'started': '⚙️ En Progreso',
+      'review': '👀 En Revisión',
+      'blocked': '🚧 Bloqueadas',
+      'completed': '✅ Completadas',
+      'cancelled': '❌ Cancelado'
+    };
+    return labels[stateName.toLowerCase()] || stateName.toUpperCase();
+  };
+
+  // Sort tasks in each column by recently updated (latest first)
+  Object.keys(groupedIssues).forEach(key => {
+    groupedIssues[key].sort((a, b) => {
+      const dateA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+      const dateB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+      return dateB - dateA; // Descending order (newest first)
+    });
+  });
+
+  const activeColumns = [...new Set([...stateOrder, ...Object.keys(groupedIssues)])].filter(c => groupedIssues[c]?.length > 0 || stateOrder.includes(c));
 
   return (
     <div className="space-y-6">
@@ -135,7 +156,7 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
             className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
           >
             <p className="text-xs font-bold text-slate-600 uppercase">Total</p>
-            <p className="text-2xl font-black text-slate-900 mt-1">{stats.total}</p>
+            <p className="text-2xl font-black text-slate-900 mt-1">{issues.length}</p>
           </motion.div>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -144,7 +165,7 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
             className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
           >
             <p className="text-xs font-bold text-slate-600 uppercase">Completadas</p>
-            <p className="text-2xl font-black text-green-600 mt-1">{stats.completed}</p>
+            <p className="text-2xl font-black text-green-600 mt-1">{groupedIssues['completed']?.length || 0}</p>
           </motion.div>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -153,7 +174,7 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
             className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
           >
             <p className="text-xs font-bold text-slate-600 uppercase">En Progreso</p>
-            <p className="text-2xl font-black text-blue-600 mt-1">{stats.inProgress}</p>
+            <p className="text-2xl font-black text-blue-600 mt-1">{groupedIssues['started']?.length || 0}</p>
           </motion.div>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -162,7 +183,7 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
             className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
           >
             <p className="text-xs font-bold text-slate-600 uppercase">Bloqueadas</p>
-            <p className="text-2xl font-black text-red-600 mt-1">{stats.blocked}</p>
+            <p className="text-2xl font-black text-red-600 mt-1">{groupedIssues['blocked']?.length || 0}</p>
           </motion.div>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -170,9 +191,9 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack }) => {
             transition={{ delay: 0.2 }}
             className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
           >
-            <p className="text-xs font-bold text-slate-600 uppercase">Avance</p>
+            <p className="text-xs font-bold text-slate-600 uppercase">Avance (Completadas)</p>
             <p className="text-2xl font-black text-medellin-blue mt-1">
-              {Math.round(stats.progressPercentage)}%
+              {issues.length > 0 ? Math.round(((groupedIssues['completed']?.length || 0) / issues.length) * 100) : 0}%
             </p>
           </motion.div>
         </div>

@@ -1,6 +1,7 @@
 import React, { ReactNode } from 'react';
 import { LayoutDashboard, ListTodo, Layers, Settings as SettingsIcon, LogOut } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth';
 import Logo from '../Logo';
 
 interface DashboardLayoutProps {
@@ -10,6 +11,7 @@ interface DashboardLayoutProps {
 const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { logout } = useAuth();
 
   const menuItems = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
@@ -52,7 +54,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
         <div className="p-4 border-t border-white/5">
           <button
             onClick={() => {
-              localStorage.removeItem('token');
+              logout();
               navigate('/login');
             }}
             className="w-full flex items-center space-x-3 px-4 py-3 text-white/60 hover:text-red-400 hover:bg-red-400/5 rounded-xl transition-all group"
@@ -72,7 +74,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
           <div className="flex items-center space-x-4">
             <div className="flex flex-col items-end">
               <span className="text-sm font-medium text-white">Admin</span>
-              <span className="text-[10px] text-white/40">Gestion Juridica Digital-Medellín</span>
+              <span className="text-[10px] text-white/40">Centro de Gestión de Proyectos</span>
             </div>
             <div className="w-10 h-10 rounded-full bg-premium-indigo/20 border border-premium-indigo/30 flex items-center justify-center text-premium-indigo font-bold">
               A

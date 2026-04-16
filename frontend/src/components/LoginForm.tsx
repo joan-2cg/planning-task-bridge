@@ -50,8 +50,8 @@ const LoginForm = () => {
         <div className="bg-slate-900/40 backdrop-blur-3xl p-8 md:p-12 rounded-[2.5rem] border border-white/10 shadow-2xl">
           <div className="flex flex-col items-center mb-10 text-center">
             <Logo className="w-48 md:w-56 h-auto mb-8" variant="color" />
-            <h1 className="text-2xl font-black text-white">Monitor de <span className="text-blue-500">
-              Gestión Jurídica Digital</span></h1>
+            <h1 className="text-2xl font-black text-white">Centro de <span className="text-blue-500">
+              Gestión de Proyectos</span></h1>
             <div className="flex items-center space-x-2 text-white/40 mt-2">
               <Globe size={10} /><p className="text-[10px] font-bold uppercase tracking-widest">Alcaldía de Medellín</p>
             </div>

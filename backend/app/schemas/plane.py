@@ -79,6 +79,7 @@ class KanbanBoard(BaseModel):
 
 class PlaneProjectStats(BaseModel):
     totalIssues: int
+    totalModules: int = 0
     stateDistribution: dict
     priorityDistribution: dict
     typeDistribution: dict = {}

@@ -17,6 +17,7 @@ const ModulesPage: React.FC = () => {
     const [viewMode, setViewMode] = useState<'grid' | 'kanban' | 'tasks'>('grid');
     const [selectedModule, setSelectedModule] = useState<PlaneModule | null>(null);
     const [hasUpdates, setHasUpdates] = useState(false);
+    const [lastSyncTime, setLastSyncTime] = useState(Date.now());
 
     const fetchData = useCallback(async (isInitial = false) => {
         try {
@@ -28,6 +29,7 @@ const ModulesPage: React.FC = () => {
             setModules(m);
             setTasksByModule(t);
             setHasUpdates(false);
+            setLastSyncTime(Date.now());
         } catch (e) {
             console.error("Modules Load Error", e);
         } finally {
@@ -165,7 +167,7 @@ const ModulesPage: React.FC = () => {
                                 key="kanban"
                                 initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
                             >
-                                <ModuleKanban module={selectedModule} onBack={() => { setViewMode('grid'); setSelectedModule(null); }} />
+                                <ModuleKanban module={selectedModule} onBack={() => { setViewMode('grid'); setSelectedModule(null); }} refreshTrigger={lastSyncTime} />
                             </motion.div>
                         )}
                     </AnimatePresence>

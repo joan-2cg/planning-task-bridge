@@ -3,7 +3,7 @@ from typing import Optional
 
 class Settings(BaseSettings):
     # API CONFIG
-    PROJECT_NAME: str = "GC Monitor - Gestion Juridica Digital"
+    PROJECT_NAME: str = "Centro de Gestión de Proyectos"
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = "your-super-secret-key-here"  # Cambiar en producción
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 días

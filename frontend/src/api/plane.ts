@@ -21,6 +21,7 @@ export interface ParentIssue {
 
 export interface PlaneStats {
   totalIssues: number;
+  totalModules?: number;
   stateDistribution: Record<string, number>;
   priorityDistribution: Record<string, number>;
   progressPercentage: number;

@@ -22,17 +22,22 @@ const DashboardPage: React.FC = () => {
     const fetchData = useCallback(async (isInitial = false) => {
         try {
             if (isInitial) setLoading(true);
-            const [s, i] = await Promise.all([
-                planeService.getStats(),
-                planeService.getRecentIssues()
-            ]);
-            setStats(s);
-            setRecentIssues(i);
+            
+            // Execute non-blocking parallel fetch
+            planeService.getStats().then(s => {
+                setStats(s);
+                // Si es la carga inicial, quitamos el loading screen tan pronto las cajas de estadísticas carguen.
+                if (isInitial) setLoading(false);
+            }).catch(e => console.error("Stats Error", e));
+
+            planeService.getRecentIssues().then(i => {
+                setRecentIssues(i);
+            }).catch(e => console.error("Issues Error", e));
+
             setLastUpdate(new Date());
             setHasUpdates(false);
         } catch (e) {
             console.error("Dashboard Load Error", e);
-        } finally {
             if (isInitial) setLoading(false);
         }
     }, []);
@@ -96,7 +101,7 @@ const DashboardPage: React.FC = () => {
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-3xl font-bold text-white">Monitor Operativo</h1>
+                        <h1 className="text-3xl font-bold text-white">Centro de Gestión de Proyectos</h1>
                         <p className="text-white/60 mt-1">Sincronizado en tiempo real con Plane API</p>
                     </div>
 

@@ -132,12 +132,11 @@ class SyncService:
         issues_with_modules = 0
         logger.info("🔗 [SYNC] Paso 4: Asociando módulos a tareas...")
         try:
-            # 1. Limpiar asociaciones previas para evitar duplicados
-            # Plane a veces no envía 'deleted' sino que simplemente deja de enviar el issue
+            # 1. Limpiar asociaciones previas para evitar duplicados en memoria
+            # No hacemos commit aquí para evitar que el frontend lea "ceros" si el usuario hace peticiones
             db_issues = self.issue_repo.get_all()
             for db_i in db_issues:
                 db_i.modules_rel.clear()
-            self.db.commit()
 
             # 2. Iterar por cada módulo y obtener sus issues
             db_modules = self.module_repo.get_all()

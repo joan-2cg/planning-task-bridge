@@ -283,7 +283,7 @@ const Settings: React.FC = () => {
                   </div>
                   <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-widest text-slate-400">
                     <span>Instancia</span>
-                    <span className="text-medellin-blue">Docker-GJD</span>
+                    <span className="text-medellin-blue">Docker-CentroGestion</span>
                   </div>
                 </div>
               </div>
@@ -295,7 +295,7 @@ const Settings: React.FC = () => {
                 Guía de Seguridad
               </h4>
               <p className="text-[11px] text-blue-100/80 leading-relaxed font-medium">
-                Al guardar una nueva API Key, el Monitor-GJD actualizará automáticamente sus tareas de fondo. Asegúrate de que el Project ID sea un UUID válido de Plane.
+                Al guardar una nueva API Key, el Centro de Gestión de Proyectos actualizará automáticamente sus tareas de fondo. Asegúrate de que el Project ID sea un UUID válido de Plane.
               </p>
             </div>
           </div>

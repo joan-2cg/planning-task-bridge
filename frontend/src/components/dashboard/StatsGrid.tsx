@@ -38,16 +38,23 @@ const StatsGrid: React.FC<StatsGridProps> = ({ stats, loading }) => {
       trend: stats.progressPercentage > 50 ? 'Estable' : 'Iniciando'
     },
     { 
-      label: 'Módulos Activos', 
-      value: stats.moduleStats.length, 
+      label: 'Módulos Totales', 
+      value: stats.totalModules || 0,
       icon: Layers, 
       color: 'text-indigo-600', 
       bg: 'bg-indigo-50' 
+    },
+    { 
+      label: 'Módulos Activos', 
+      value: stats.moduleStats.length, 
+      icon: Layers, 
+      color: 'text-purple-600', 
+      bg: 'bg-purple-50' 
     }
   ];
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
       {cards.map((card, idx) => (
         <StatCard key={idx} {...card} />
       ))}

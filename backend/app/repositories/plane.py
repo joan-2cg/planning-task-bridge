@@ -63,7 +63,10 @@ class ProjectModuleRepository:
         self.db = db
     
     def get_all(self) -> List[ProjectModule]:
-        return self.db.query(ProjectModule).options(joinedload(ProjectModule.issues)).all()
+        modules = self.db.query(ProjectModule).options(joinedload(ProjectModule.issues)).all()
+        # Filtrado fuerte del módulo no deseado a nivel de base de datos
+        return [m for m in modules if "fallos judiciales" not in (m.name or "").lower()]
+
     
     def get_by_id(self, module_id: str) -> Optional[ProjectModule]:
         return (self.db.query(ProjectModule)

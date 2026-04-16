@@ -49,7 +49,7 @@ class PlaneService:
         states = self.state_repo.get_all()
         
         if not issues:
-            return PlaneProjectStats(total_issues=0, state_distribution={}, priority_distribution={}, progress_percentage=0, module_stats=[])
+            return PlaneProjectStats(totalIssues=0, stateDistribution={}, priorityDistribution={}, progressPercentage=0, moduleStats=[])
 
         total = len(issues)
         state_map = {s.id: s for s in states}
@@ -104,6 +104,11 @@ class PlaneService:
         # Generamos la lista de estadísticas por módulo para la UI
         module_stats = []
         for name, data in modules_analysis.items():
+            if name == "General":
+                continue # General no es un módulo oficial
+            if "fallos judiciales" in name.lower() or "fallo" in name.lower():
+                continue # Ignorar el módulo erróneo
+            
             percentage = round((data["completed"] / data["total"] * 100), 1) if data["total"] > 0 else 0
             module_stats.append(ModuleStat(
                 name=name,
@@ -115,8 +120,11 @@ class PlaneService:
         # Ordenar módulos: "General" siempre al final, los demás por nombre
         module_stats.sort(key=lambda x: (x.name == "General", x.name))
 
+        total_modules_count = len(self.module_repo.get_all())
+
         return PlaneProjectStats(
             totalIssues=total,
+            totalModules=total_modules_count,
             stateDistribution=state_dist,
             priorityDistribution={}, 
             progressPercentage=round((completed_count / total * 100), 1) if total > 0 else 0,
@@ -124,21 +132,36 @@ class PlaneService:
         )
 
     async def get_recent_issues(self, limit: int = 15):
-        issues = self.issue_repo.get_recent(limit)
-        states = self.state_repo.get_all()
-        state_map = {s.id: {"name": s.name, "group": s.group} for s in states}
+        # Fetch directly from plane instead of DB to ensure REAL-TIME updates for Recent Activities
+        import asyncio
+        plane_issues, plane_states, plane_modules = await asyncio.gather(
+            plane_client.fetch_issues(force_fresh=True),
+            plane_client.fetch_states(),
+            plane_client.fetch_modules()
+        )
+        mod_id_to_name = {m.id: m.name for m in plane_modules}
+        state_map = {s.id: {"name": s.name, "group": s.group} for s in plane_states}
+        
+        # Sort issues by updated_at descending
+        sorted_issues = sorted(
+            plane_issues, 
+            key=lambda i: getattr(i, 'updated_at', datetime.min) or datetime.min, 
+            reverse=True
+        )
+        recent = sorted_issues[:limit]
+
         return [
             {
                 "id": i.id,
-                "display_id": f"{i.project_identifier}-{i.sequence_id}" if i.project_identifier else str(i.sequence_id),
-                "sequence_id": i.sequence_id,
+                "displayId": f"{i.project_detail.get('identifier')}-{i.sequence_id}" if getattr(i, 'project_detail', None) and isinstance(i.project_detail, dict) else str(i.sequence_id),
+                "sequenceId": i.sequence_id,
                 "name": i.name,
-                "status": state_map.get(i.state_id, {}).get("name", "Unknown"),
-                "statusGroup": state_map.get(i.state_id, {}).get("group", "backlog"),
+                "status": state_map.get(i.state_id or i.state, {}).get("name", "Unknown"),
+                "statusGroup": state_map.get(i.state_id or i.state, {}).get("group", "backlog"),
                 "priority": i.priority,
-                "modules": [m.name for m in i.modules_rel] if i.modules_rel else (i.modules or ["General"]),
-                "updatedAt": i.updated_at_plane.replace(tzinfo=timezone.utc).isoformat() if i.updated_at_plane else None
-            } for i in issues
+                "modules": [mod_id_to_name.get(mid) for mid in i.module_ids if mid in mod_id_to_name] if hasattr(i, 'module_ids') and i.module_ids else ["General"],
+                "updatedAt": i.updated_at.replace(tzinfo=timezone.utc).isoformat() if hasattr(i, 'updated_at') and i.updated_at else None
+            } for i in recent
         ]
 
     async def get_issues_by_module(self, module_name: str):
@@ -147,7 +170,7 @@ class PlaneService:
         
         # Bypasseamos caché con TTL de 5s en fetch_issues
         plane_issues, plane_states, plane_modules = await asyncio.gather(
-            plane_client.fetch_issues(force_fresh=False),
+            plane_client.fetch_issues(force_fresh=True),
             plane_client.fetch_states(),
             plane_client.fetch_modules()
         )
@@ -193,7 +216,8 @@ class PlaneService:
             )
             
             # Lógica de Clasificación Infalible
-            label_names = [l.name.upper() for l in issue.label_details]
+            # Lógica de Clasificación Infalible y alineada a Plane
+            label_names = [l.name.upper() for l in (issue.label_details or [])]
             is_blocked = "BLOCKED" in label_names or "BLOQUEADO" in label_names or s_name == 'BLOCKED'
             
             if is_blocked:
@@ -202,11 +226,11 @@ class PlaneService:
                 board.cancelled.append(kanban_issue)
             elif s_group == 'completed' or s_name in ['CERTIFIED', 'CERTIFICADO', 'DONE']:
                 board.certified.append(kanban_issue)
-            elif s_name in ['IN REVIEW', 'REVISIÓN', 'EN REVISIÓN']:
+            elif s_name in ['IN REVIEW', 'REVISIÓN', 'EN REVISIÓN'] or 'REVIEW' in s_name:
                 board.inReview.append(kanban_issue)
             elif s_group == 'started' or s_name in ['IN PROGRESS', 'EJECUCIÓN', 'PROGRESO', 'EN PROGRESO']:
                 board.inProgress.append(kanban_issue)
-            elif s_name in ['PLANNED', 'PLANEADO', 'PLANIFICADO']:
+            elif s_group == 'unstarted' or s_name in ['PLANNED', 'PLANEADO', 'PLANIFICADO', 'TODO']:
                 board.planned.append(kanban_issue)
             else:
                 board.backlog.append(kanban_issue)
