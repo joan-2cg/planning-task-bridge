@@ -1,4 +1,4 @@
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from app.services.plane_client import plane_client
@@ -42,103 +42,79 @@ class PlaneService:
     async def get_project_analytics(self) -> PlaneProjectStats:
         """
         HU-07: Genera analíticas detalladas por Módulo Legal.
-        Utiliza relaciones many-to-many cuando están disponibles.
+        Utiliza el motor de analíticas puro para coherencia técnica.
         """
-        import asyncio
+        from app.core.analytics import summarize_project
+        
         issues = self.issue_repo.get_all()
+        modules = self.module_repo.get_all()
         states = self.state_repo.get_all()
         
+        # 1. Definición de Módulos REALES (Todos los de Plane menos basura conocida)
+        all_real_modules = [m for m in modules if "fallo" not in m.name.lower() and "general" not in m.name.lower()]
+        
+        # 2. Definición de Módulos ACTIVOS (Tienen tareas asignadas)
+        module_mapping = await self._get_issue_to_module_map(all_real_modules)
+        active_modules = [m for m in all_real_modules if len(module_mapping["mod_to_issues"].get(m.name, [])) > 0]
+        
         if not issues:
-            return PlaneProjectStats(totalIssues=0, stateDistribution={}, priorityDistribution={}, progressPercentage=0, moduleStats=[])
+            return PlaneProjectStats(
+                totalIssues=0, 
+                totalModules=len(all_real_modules),
+                stateDistribution={}, 
+                priorityDistribution={}, 
+                progressPercentage=0, 
+                moduleStats=[]
+            )
 
-        total = len(issues)
         state_map = {s.id: s for s in states}
         
-        state_dist = {}
-        completed_count = 0
-        
-        # Diccionario para agrupar por cada módulo legal detectado
-        modules_analysis: Dict[str, Dict] = {}
-
+        # Transformación de datos de BD a formato esperado por el motor de analíticas (Puro)
+        mapped_issues = []
         for issue in issues:
             state = state_map.get(issue.state_id)
             state_name = state.name if state else "Unknown"
             state_group = state.group if state else ""
             
-            # Determinamos si la tarea está completada (Certified o Completed)
+            # Lógica de negocio para "Completado"
             is_completed = state_group == 'completed' or state_name.upper() in ['CERTIFIED', 'CERTIFICADO', 'DONE']
-            if is_completed: completed_count += 1
             
-            # Distribución general de estados
-            state_dist[state_name] = state_dist.get(state_name, 0) + 1
+            # Obtener nombres de módulos desde la relación
+            mod_names = [m.name for m in (issue.modules_rel or [])]
             
-            # --- AGREGACIÓN POR MÓDULO LEGAL ---
-            # Prioridad: usar relaciones many-to-many si existen, sino JSON almacenado
-            issue_modules = []
-            
-            # 1. Si hay relaciones many-to-many, usar sus nombres
-            # Use eager-loaded relation if present (safe access)
-            rel = getattr(issue, 'modules_rel', None)
-            if rel:
-                try:
-                    issue_modules = [m.name for m in rel]
-                except Exception:
-                    issue_modules = []
-            # 2. Sino, usar datos JSON antiguos (compatibilidad hacia atrás)
-            elif isinstance(getattr(issue, 'modules', None), list) and issue.modules:
-                issue_modules = issue.modules
-            
-            # 3. Si aún no hay módulos, usar "General" como default
-            if not issue_modules:
-                issue_modules = ["General"]
-            
-            for mod_name in issue_modules:
-                if not mod_name: continue
-                if mod_name not in modules_analysis:
-                    modules_analysis[mod_name] = {"total": 0, "completed": 0}
-                
-                modules_analysis[mod_name]["total"] += 1
-                if is_completed:
-                    modules_analysis[mod_name]["completed"] += 1
+            mapped_issues.append({
+                "state_name": state_name,
+                "priority": issue.priority,
+                "is_completed": is_completed,
+                "module_names": mod_names
+            })
 
-        # Generamos la lista de estadísticas por módulo para la UI
-        module_stats = []
-        for name, data in modules_analysis.items():
-            if name == "General":
-                continue # General no es un módulo oficial
-            if "fallos judiciales" in name.lower() or "fallo" in name.lower():
-                continue # Ignorar el módulo erróneo
-            
-            percentage = round((data["completed"] / data["total"] * 100), 1) if data["total"] > 0 else 0
-            module_stats.append(ModuleStat(
-                name=name,
-                totalIssues=data["total"],
-                completedIssues=data["completed"],
-                progressPercentage=percentage
-            ))
-
-        # Ordenar módulos: "General" siempre al final, los demás por nombre
-        module_stats.sort(key=lambda x: (x.name == "General", x.name))
-
-        total_modules_count = len(self.module_repo.get_all())
-
-        return PlaneProjectStats(
-            totalIssues=total,
-            totalModules=total_modules_count,
-            stateDistribution=state_dist,
-            priorityDistribution={}, 
-            progressPercentage=round((completed_count / total * 100), 1) if total > 0 else 0,
-            moduleStats=module_stats
-        )
+        mapped_modules = [{"id": m.id, "name": m.name} for m in active_modules]
+        
+        # Llamada al motor de lógica pura (Solo para módulos activos con tareas)
+        analytics = summarize_project(mapped_issues, mapped_modules)
+        
+        # Inyectar el total real de módulos (activos + inactivos) para el Grid
+        analytics["totalModules"] = len(all_real_modules)
+        
+        return PlaneProjectStats(**analytics)
 
     async def get_recent_issues(self, limit: int = 15):
         # Fetch directly from plane instead of DB to ensure REAL-TIME updates for Recent Activities
         import asyncio
-        plane_issues, plane_states, plane_modules = await asyncio.gather(
+        plane_issues, plane_states, plane_modules, raw_labels = await asyncio.gather(
             plane_client.fetch_issues(force_fresh=True),
             plane_client.fetch_states(),
-            plane_client.fetch_modules()
+            plane_client.fetch_modules(),
+            plane_client.fetch_labels()
         )
+        # Catálogo de etiquetas para resolución de IDs
+        label_map = {l["id"]: {"name": l["name"], "color": l["color"]} for l in raw_labels}
+        
+        # Cruce de datos en tiempo real: Obtener qué tarea pertenece a qué módulo
+        module_mapping = await self._get_issue_to_module_map(plane_modules)
+        issue_to_module_names = module_mapping["issue_to_mods"]
+        
         mod_id_to_name = {m.id: m.name for m in plane_modules}
         state_map = {s.id: {"name": s.name, "group": s.group} for s in plane_states}
         
@@ -150,8 +126,16 @@ class PlaneService:
         )
         recent = sorted_issues[:limit]
 
-        return [
-            {
+        result = []
+        for i in recent:
+            # Resolver etiquetas usando IDs si label_details está vacío
+            resolved_labels = [{"name": l.name, "color": l.color or "#94a3b8"} for l in (i.label_details or [])]
+            if not resolved_labels and hasattr(i, 'labels'):
+                for lid in (i.labels or []):
+                    if lid in label_map:
+                        resolved_labels.append(label_map[lid])
+
+            result.append({
                 "id": i.id,
                 "displayId": f"{i.project_detail.get('identifier')}-{i.sequence_id}" if getattr(i, 'project_detail', None) and isinstance(i.project_detail, dict) else str(i.sequence_id),
                 "sequenceId": i.sequence_id,
@@ -159,34 +143,85 @@ class PlaneService:
                 "status": state_map.get(i.state_id or i.state, {}).get("name", "Unknown"),
                 "statusGroup": state_map.get(i.state_id or i.state, {}).get("group", "backlog"),
                 "priority": i.priority,
-                "modules": [mod_id_to_name.get(mid) for mid in i.module_ids if mid in mod_id_to_name] if hasattr(i, 'module_ids') and i.module_ids else ["General"],
+                "labels": resolved_labels,
+                "modules": issue_to_module_names.get(i.id, self._detect_issue_modules(i, mod_id_to_name)),
                 "updatedAt": i.updated_at.replace(tzinfo=timezone.utc).isoformat() if hasattr(i, 'updated_at') and i.updated_at else None
-            } for i in recent
-        ]
+            })
+        return result
 
-    async def get_issues_by_module(self, module_name: str):
+    def _detect_issue_modules(self, issue: Any, mod_id_to_name: Dict[str, str]) -> List[str]:
+        """
+        Lógica unificada y robusta para detectar a qué módulos pertenece una tarea.
+        Prioridad: 1. IDs de módulos oficiales, 2. Etiquetas MOD:, 3. "General"
+        """
+        # 1. Por IDs de módulos (Oficial en Plane)
+        m_ids = getattr(issue, 'module_ids', []) or []
+        m_names = [mod_id_to_name.get(mid) for mid in m_ids if mid in mod_id_to_name]
+        
+        # 2. Por Etiquetas (MOD: Nombre del Módulo)
+        if hasattr(issue, 'label_details') and issue.label_details:
+            label_mods = [l.name.replace('MOD:', '').strip() for l in issue.label_details if l.name.startswith('MOD:')]
+            for lm in label_mods:
+                if lm not in m_names:
+                    m_names.append(lm)
+        
+        # 3. Fallback a General si no se detecta nada
+        if not m_names:
+            return ["General"]
+            
+        return m_names
+
+    async def _get_issue_to_module_map(self, modules: List) -> Dict[str, Any]:
+        """
+        Crea un mapa cruzado consultando el endpoint de module-issues para cada módulo.
+        Retorna un objeto con dos mapas:
+        - issue_to_mods: {issue_id: [nombres_modulos]}
+        - mod_to_issues: {nombre_modulo: [ids_issues]}
+        """
+        import asyncio
+        issue_to_mods = {}
+        mod_to_issues = {}
+        
+        async def fetch_module_issues(module):
+            endpoint = f"modules/{module.id}/module-issues"
+            issues_in_mod = await plane_client._fetch_all_pages(endpoint)
+            mod_to_issues[module.name] = []
+            for im in issues_in_mod:
+                i_id = im.get('issue') if isinstance(im.get('issue'), str) else im.get('id')
+                if i_id:
+                    mod_to_issues[module.name].append(i_id)
+                    if i_id not in issue_to_mods: issue_to_mods[i_id] = []
+                    if module.name not in issue_to_mods[i_id]:
+                        issue_to_mods[i_id].append(module.name)
+
+        await asyncio.gather(*[fetch_module_issues(m) for m in modules])
+        return {"issue_to_mods": issue_to_mods, "mod_to_issues": mod_to_issues}
+
+    async def get_issues_by_module(self, module_name: str) -> Any:
         from app.schemas.plane import KanbanBoard, KanbanIssue
         import asyncio
         
         # Bypasseamos caché con TTL de 5s en fetch_issues
-        plane_issues, plane_states, plane_modules = await asyncio.gather(
+        plane_issues, plane_states, plane_modules, raw_labels = await asyncio.gather(
             plane_client.fetch_issues(force_fresh=True),
             plane_client.fetch_states(),
-            plane_client.fetch_modules()
+            plane_client.fetch_modules(),
+            plane_client.fetch_labels()
         )
+        
+        # Catálogo de etiquetas para resolución de IDs
+        label_map = {l["id"]: {"name": l["name"], "color": l["color"]} for l in raw_labels}
         
         mod_id_to_name = {m.id: m.name for m in plane_modules}
         state_map = {s.id: s for s in plane_states}
         board = KanbanBoard(module_name=module_name)
         
         for issue in plane_issues:
-            # 🛡️ Identificación de módulos (IDs oficiales + Labels)
-            m_names = [mod_id_to_name.get(mid) for mid in issue.module_ids if mid in mod_id_to_name]
-            if not m_names and issue.label_details:
-                m_names = [l.name for l in issue.label_details if l.name.startswith('MOD:')]
+            # 🛡️ Identificación de módulos dinámica y unificada
+            m_names = self._detect_issue_modules(issue, mod_id_to_name)
             
             # Filtro Lógico
-            is_general = len(m_names) == 0 or "General" in m_names
+            is_general = "General" in m_names
             if module_name == "General":
                 if not is_general: continue
             elif module_name not in m_names:
@@ -202,6 +237,13 @@ class PlaneService:
             
             display_id = f"{proj_id}-{issue.sequence_id}" if proj_id else str(issue.sequence_id)
 
+            # RESOLUCIÓN DE ETIQUETAS
+            resolved_labels = [{"name": l.name, "color": l.color or "#94a3b8"} for l in (issue.label_details or [])]
+            if not resolved_labels and hasattr(issue, 'labels'):
+                for lid in (issue.labels or []):
+                    if lid in label_map:
+                        resolved_labels.append(label_map[lid])
+
             kanban_issue = KanbanIssue(
                 id=issue.id, 
                 sequenceId=issue.sequence_id,
@@ -211,13 +253,12 @@ class PlaneService:
                 state=s_name, 
                 statusGroup=s_group,
                 assignees=[a.display_name for a in (issue.assignee_details or [])],
-                labels=[{"name": l.name, "color": l.color} for l in (issue.label_details or [])],
+                labels=resolved_labels,
                 updatedAt=issue.updated_at.replace(tzinfo=timezone.utc).isoformat() if hasattr(issue, 'updated_at') and issue.updated_at else None
             )
             
-            # Lógica de Clasificación Infalible
             # Lógica de Clasificación Infalible y alineada a Plane
-            label_names = [l.name.upper() for l in (issue.label_details or [])]
+            label_names = [l['name'].upper() for l in resolved_labels]
             is_blocked = "BLOCKED" in label_names or "BLOQUEADO" in label_names or s_name == 'BLOCKED'
             
             if is_blocked:
@@ -298,18 +339,24 @@ class PlaneService:
                     cycles[cycle_id] = cycle_name
         return cycles
 
-    def extract_labels_from_issues(self, issues: List) -> set:
-        labels = set()
+    def extract_labels_from_issues(self, issues: List) -> List[Dict[str, str]]:
+        labels_map = {} # name -> color
         for issue in issues:
+            # Case 1: PlaneIssue objects from fetch_issues (API)
             if hasattr(issue, 'label_details') and issue.label_details:
                 for label in issue.label_details:
                     if label and hasattr(label, 'name'):
-                        labels.add(label.name)
+                        labels_map[label.name] = getattr(label, 'color', '#94a3b8')
+            # Case 2: ProjectIssue objects from DB (labels is JSON)
             elif isinstance(getattr(issue, 'labels', None), list):
                 for label_item in issue.labels:
                     if isinstance(label_item, dict) and 'name' in label_item:
-                        labels.add(label_item['name'])
-        return labels
+                        labels_map[label_item['name']] = label_item.get('color', '#94a3b8')
+                    elif isinstance(label_item, str):
+                        if label_item not in labels_map:
+                            labels_map[label_item] = '#94a3b8'
+        
+        return [{"name": name, "color": color} for name, color in labels_map.items()]
 
     def extract_priorities_from_issues(self, issues: List) -> set:
         priorities = set()

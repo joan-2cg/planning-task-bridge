@@ -55,3 +55,15 @@ backend/app.db
 
 # Docker
 .docker/
+
+# Databases
+*.db
+*.db-journal
+*.sqlite3
+backend/plane.db
+backend/app.db
+
+# Temp / Logs
+*.log
+.pytest_cache/
+__pycache__/

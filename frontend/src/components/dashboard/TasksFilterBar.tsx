@@ -115,8 +115,8 @@ const TasksFilterBar: React.FC<TasksFilterBarProps> = ({ onFilterChange, onClear
         >
           <option value="">Todos</option>
           {options.labels.map((l) => (
-            <option key={l} value={l}>
-              {l}
+            <option key={l.name} value={l.name}>
+              {l.name}
             </option>
           ))}
         </select>

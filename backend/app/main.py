@@ -7,8 +7,9 @@ from app.api.v1.api import api_router
 from app.db.session import engine, Base, SessionLocal
 from app.repositories.plane import SystemConfigRepository
 # Importar modelos para que SQLAlchemy los detecte al crear tablas
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.plane import ProjectIssue, ProjectState, ProjectModule, ProjectCycle, ProjectWorkspace, Project, SystemConfig
+from app.core.security import get_password_hash
 
 # Configuración de logger
 logging.basicConfig(level=logging.INFO)
@@ -36,6 +37,32 @@ async def lifespan(app: FastAPI):
             if settings.PLANE_PROJECT_ID:
                 repo.set_config("PLANE_PROJECT_ID", settings.PLANE_PROJECT_ID, "Project ID (desde .env)")
             logger.info("✅ Configuración sembrada con éxito.")
+            
+        # 👤 Semilla de Usuario: Asegurar que el administrador del .env exista y tenga la contraseña correcta
+        admin_email = settings.FIRST_SUPERUSER.strip()
+        admin_password = settings.FIRST_SUPERUSER_PASSWORD.strip()
+        
+        admin_user = db.query(User).filter(User.email == admin_email).first()
+        
+        if not admin_user:
+            logger.info(f"🌱 Creando usuario administrador inicial: {admin_email}...")
+            admin_user = User(
+                email=admin_email,
+                hashed_password=get_password_hash(admin_password),
+                full_name="Administrador del Sistema",
+                role=UserRole.ADMIN,
+                is_active=True
+            )
+            db.add(admin_user)
+            db.commit()
+            logger.info("✅ Usuario administrador creado con éxito.")
+        else:
+            # 🔄 Forzar actualización de contraseña para asegurar sincronización con .env
+            logger.info(f"🔄 Sincronizando contraseña para {admin_email}...")
+            admin_user.hashed_password = get_password_hash(admin_password)
+            db.add(admin_user)
+            db.commit()
+            logger.info("✅ Contraseña de administrador sincronizada con .env.")
     except Exception as e:
         logger.error(f"❌ Error sembrando configuración: {e}")
     finally:

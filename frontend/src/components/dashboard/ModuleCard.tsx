@@ -1,111 +1,100 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Layout, ChevronRight, TrendingUp } from 'lucide-react';
-import { ModuleStat, PlaneModule } from '../../api/plane';
+import { Layout, ChevronRight, TrendingUp, CheckCircle2, ListTodo, Layers } from 'lucide-react';
+import { PlaneModule } from '../../api/plane';
 import ProgressBar from './ProgressBar';
 
 interface ModuleCardProps {
-  module: ModuleStat | PlaneModule;
-  onClick?: () => void;
-  isSelected?: boolean;
+  module: PlaneModule;
   index?: number;
+  onClick?: () => void;
 }
 
-const ModuleCard: React.FC<ModuleCardProps> = ({
-  module,
-  onClick,
-  isSelected = false,
-  index = 0
-}) => {
-  const getStatusBadge = (percentage: number) => {
-    if (percentage === 100) {
-      return { bg: 'bg-emerald-100', text: 'text-emerald-700', label: 'COMPLETADO' };
-    }
-    if (percentage >= 50) {
-      return { bg: 'bg-blue-100', text: 'text-blue-700', label: 'EN PROGRESO' };
-    }
-    if (percentage > 0) {
-      return { bg: 'bg-amber-100', text: 'text-amber-700', label: 'INICIADO' };
-    }
-    return { bg: 'bg-slate-100', text: 'text-slate-700', label: 'PENDIENTE' };
-  };
-
-  // Handle both ModuleStat and PlaneModule types by treating it as a raw object
-  const m = module as any;
-  const moduleName = m.name;
-  const totalIssues = m.totalIssues;
-  const completedIssues = m.completedIssues;
-  const progressPercentage = m.progressPercentage;
-
-  const status = getStatusBadge(progressPercentage);
-
+const ModuleCard: React.FC<ModuleCardProps> = ({ module, index = 0, onClick }) => {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, delay: index * 0.05 }}
-      whileHover={{ y: -8, shadow: '0 20px 40px rgba(0,0,0,0.1)' }}
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ delay: index * 0.05 }}
+      whileHover={{ 
+        y: -10, 
+        scale: 1.02,
+        boxShadow: '0 40px 80px -20px rgba(0, 0, 0, 0.2), 0 0 30px rgba(59, 130, 246, 0.1)',
+        borderColor: 'rgba(59, 130, 246, 0.5)'
+      }}
       onClick={onClick}
-      className={`
-        cursor-pointer p-6 rounded-2xl border-2 transition-all duration-300
-        ${isSelected 
-          ? 'border-medellin-blue bg-blue-50 shadow-xl ring-2 ring-medellin-blue ring-opacity-20' 
-          : 'border-slate-200 bg-white hover:border-slate-300 shadow-sm hover:shadow-lg'
-        }
-      `}
+      className="group relative bg-white rounded-[2rem] border border-slate-100 p-6 cursor-pointer transition-all duration-700 flex flex-col h-full overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.02)] hover:shadow-2xl"
     >
-      {/* Header */}
-      <div className="flex justify-between items-start mb-4">
-        <div className="flex items-start space-x-3">
-          <div className={`p-2.5 rounded-xl ${isSelected ? 'bg-medellin-blue text-white' : 'bg-slate-100 text-medellin-blue'}`}>
-            <Layout size={18} strokeWidth={2.5} />
-          </div>
-          <div className="flex-1 min-w-0 mr-2">
-            <h3 className="text-sm font-bold text-slate-900 line-clamp-2" title={moduleName}>{moduleName}</h3>
-            <p className="text-xs text-slate-500 font-semibold mt-1">
-              {completedIssues} de {totalIssues} tareas
-            </p>
-          </div>
+      {/* Premium Gradient Accent */}
+      <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-medellin-blue/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+      
+      {/* Header Compact */}
+      <div className="flex items-center justify-between mb-4">
+        <div className="p-2.5 bg-slate-50 text-medellin-blue rounded-xl group-hover:bg-medellin-blue group-hover:text-white transition-all duration-500 shadow-sm">
+          <Layers size={18} strokeWidth={2.5} />
         </div>
-        <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border whitespace-nowrap ml-2 ${status.bg} ${status.text}`}>
-          {status.label}
-        </span>
+        
+        <div className={`flex items-center px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest border transition-all duration-500 ${
+          module.progressPercentage === 100 
+            ? 'bg-emerald-50 text-emerald-600 border-emerald-100 group-hover:bg-emerald-500 group-hover:text-white' 
+            : 'bg-amber-50 text-amber-600 border-amber-100 group-hover:bg-amber-500 group-hover:text-white'
+        }`}>
+          {module.progressPercentage === 100 ? 'Certificado' : 'En Gestión'}
+        </div>
       </div>
 
-      {/* Progress */}
+      {/* Title & Description Compact */}
       <div className="mb-4">
-        <div className="flex justify-between items-center mb-2">
-          <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Progreso</span>
-          <span className="text-lg font-black text-medellin-blue">{progressPercentage}%</span>
-        </div>
-        <ProgressBar percentage={progressPercentage} size="md" animated={false} />
+        <h3 className="text-[17px] font-black text-slate-900 tracking-tight leading-tight mb-1 group-hover:text-medellin-blue transition-colors duration-300 uppercase truncate">
+          {module.name}
+        </h3>
+        <p className="text-[11px] text-slate-400 font-semibold leading-relaxed line-clamp-1 opacity-70 group-hover:opacity-100 transition-opacity">
+          {module.description || 'Gestión estratégica y seguimiento operativo.'}
+        </p>
       </div>
 
-      {/* Stats Row */}
-      <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-        <div className="flex items-center space-x-4 flex-1">
-          <div className="text-center">
-            <p className="text-xs font-bold text-slate-600 uppercase tracking-tighter">Completadas</p>
-            <p className="text-lg font-black text-green-600 mt-0.5">{completedIssues}</p>
+      {/* Luxury Stats Flexbox - Side by Side to save space */}
+      <div className="flex items-center gap-3 mb-5">
+        <div className="flex-1 bg-slate-50/50 p-2.5 rounded-xl border border-slate-100 flex items-center justify-between group-hover:bg-white group-hover:border-slate-200 transition-all">
+          <div className="flex items-center text-slate-400">
+             <ListTodo size={10} className="mr-2" />
+             <span className="text-[8px] font-black uppercase tracking-widest">Tareas</span>
           </div>
-          <div className="h-8 border-l border-slate-200"></div>
-          <div className="text-center">
-            <p className="text-xs font-bold text-slate-600 uppercase tracking-tighter">Restantes</p>
-            <p className="text-lg font-black text-amber-600 mt-0.5">
-              {totalIssues - completedIssues}
-            </p>
-          </div>
+          <p className="text-sm font-black text-slate-900">{module.totalIssues}</p>
         </div>
-        <div className={`p-2 rounded-lg transition-all ${isSelected ? 'bg-medellin-blue text-white' : 'bg-slate-100 text-slate-400 group-hover:text-medellin-blue'}`}>
-          <ChevronRight size={18} strokeWidth={3} />
+        
+        <div className="flex-1 bg-emerald-50/20 p-2.5 rounded-xl border border-emerald-100/30 flex items-center justify-between group-hover:bg-white group-hover:border-emerald-200 transition-all">
+          <div className="flex items-center text-emerald-600/60">
+             <CheckCircle2 size={10} className="mr-2" />
+             <span className="text-[8px] font-black uppercase tracking-widest">Éxito</span>
+          </div>
+          <p className="text-sm font-black text-emerald-600">{module.completedIssues}</p>
         </div>
       </div>
 
-      {/* Trend Indicator */}
-      <div className="mt-4 flex items-center space-x-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-        <TrendingUp size={12} />
-        <span>Sincronizado con Plane</span>
+      {/* Progress Section Minimalist */}
+      <div className="mt-auto space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Avance Real</span>
+          <span className="text-[10px] font-black text-medellin-blue">{Math.round(module.progressPercentage)}%</span>
+        </div>
+        
+        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden p-[1px]">
+          <motion.div
+            initial={{ width: 0 }}
+            animate={{ width: `${module.progressPercentage}%` }}
+            transition={{ duration: 1.2, ease: "circOut" }}
+            className={`h-full rounded-full bg-gradient-to-r ${
+              module.progressPercentage === 100 
+                ? 'from-emerald-400 to-emerald-600' 
+                : 'from-medellin-blue to-blue-400 shadow-[0_0_8px_rgba(59,130,246,0.3)]'
+            }`}
+          />
+        </div>
       </div>
+
+      {/* Subtle Bottom Glow */}
+      <div className="absolute -bottom-10 left-1/2 -translate-x-1/2 w-1/2 h-10 bg-medellin-blue/10 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
     </motion.div>
   );
 };

@@ -7,7 +7,7 @@ import { planeService, PlaneStats, RecentIssue } from '../api/plane';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import StatsGrid from '../components/dashboard/StatsGrid';
 import ActivityTable from '../components/dashboard/ActivityTable';
-import ModuleProgress from '../components/dashboard/ModuleProgress';
+// import ModuleProgress from '../components/dashboard/ModuleProgress';
 import DistributionChart from '../components/dashboard/DistributionChart';
 
 const DashboardPage: React.FC = () => {
@@ -26,7 +26,6 @@ const DashboardPage: React.FC = () => {
             // Execute non-blocking parallel fetch
             planeService.getStats().then(s => {
                 setStats(s);
-                // Si es la carga inicial, quitamos el loading screen tan pronto las cajas de estadísticas carguen.
                 if (isInitial) setLoading(false);
             }).catch(e => console.error("Stats Error", e));
 
@@ -101,55 +100,47 @@ const DashboardPage: React.FC = () => {
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-3xl font-bold text-white">Centro de Gestión de Proyectos</h1>
-                        <p className="text-white/60 mt-1">Sincronizado en tiempo real con Plane API</p>
+                        <h1 className="text-3xl font-bold text-white tracking-tight">Monitor Operativo</h1>
+                        <p className="text-white/40 text-sm mt-1 uppercase tracking-widest font-bold">Estado Real-Time del Proyecto</p>
                     </div>
 
                     <div className="flex items-center gap-4">
                         <div className="text-right hidden sm:block">
                             <p className="text-[10px] font-bold text-white/40 uppercase tracking-widest flex items-center justify-end">
-                                <Clock size={12} className="mr-1.5" />
-                                {hasUpdates ? '¡Nuevos cambios disponibles!' : `Última Actualización: ${lastUpdate.toLocaleTimeString()}`}
+                                <Clock size={12} className="mr-1.5 opacity-50" />
+                                {hasUpdates ? '¡Nuevos cambios disponibles!' : `Actualizado: ${lastUpdate.toLocaleTimeString()}`}
                             </p>
                         </div>
-                        <div className="relative">
-                            <motion.button
-                                whileHover={{ scale: 1.02 }}
-                                whileTap={{ scale: 0.98 }}
-                                onClick={handleSync}
-                                disabled={syncing}
-                                className={`flex items-center space-x-2 px-6 py-2.5 rounded-xl disabled:opacity-50 transition-all font-semibold shadow-lg ${
-                                    hasUpdates 
-                                    ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-orange-500/20' 
-                                    : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-500/20'
-                                }`}
-                            >
-                                <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} />
-                                <span>{syncing ? 'Sincronizando...' : hasUpdates ? 'Actualizar ahora' : 'Sincronizar'}</span>
-                                {hasUpdates && !syncing && (
-                                    <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-3 w-3 bg-orange-500 border border-white"></span>
-                                    </span>
-                                )}
-                            </motion.button>
-                        </div>
+                        <motion.button
+                            whileHover={{ scale: 1.02 }}
+                            whileTap={{ scale: 0.98 }}
+                            onClick={handleSync}
+                            disabled={syncing}
+                            className={`flex items-center space-x-2 px-6 py-2.5 rounded-xl disabled:opacity-50 transition-all font-semibold shadow-lg ${
+                                hasUpdates 
+                                ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-orange-500/20' 
+                                : 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
+                            }`}
+                        >
+                            <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} />
+                            <span>{syncing ? 'Sincronizando...' : hasUpdates ? 'Actualizar ahora' : 'Sincronizar'}</span>
+                        </motion.button>
                     </div>
                 </div>
 
                 {/* Main KPIs */}
                 <StatsGrid stats={stats} loading={loading} />
 
-                {/* Secondary Section */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                    <div className="lg:col-span-3">
+                {/* Sección Secundaria */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                    <div className="lg:col-span-4 h-full">
                         <DistributionChart
-                            title="Distribución de Estados"
+                            title="Distribución Operativa"
                             data={stats?.stateDistribution || {}}
                             loading={loading}
                         />
                     </div>
-                    <div className="lg:col-span-9">
+                    <div className="lg:col-span-8 h-full">
                         <ActivityTable
                             items={recentIssues.map(i => ({
                                 id: i.id,
@@ -158,6 +149,7 @@ const DashboardPage: React.FC = () => {
                                 status: i.status || (i as any).state,
                                 statusGroup: i.statusGroup || 'backlog',
                                 priority: i.priority,
+                                labels: i.labels || [],
                                 modules: i.modules,
                                 updatedAt: i.updatedAt
                             }))}

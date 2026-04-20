@@ -20,26 +20,26 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({ onSync, syncing, last
   const showBanner = hasUpdates && !syncing && !dismissed;
 
   return (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-8">
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-slate-200 pb-8">
       {/* Título */}
-      <div>
+      <div className="space-y-2">
         <div className="flex items-center space-x-2 text-medellin-blue mb-1">
-          <LayoutGrid size={18} />
-          <span className="text-xs font-black uppercase tracking-[0.3em] bg-blue-50 px-2 py-0.5 rounded">Monitor Real-Time</span>
+          <LayoutGrid size={16} className="lg:w-[18px] lg:h-[18px]" />
+          <span className="text-[10px] lg:text-xs font-black uppercase tracking-[0.2em] lg:tracking-[0.3em] bg-blue-50 px-2 py-0.5 rounded">Monitor Real-Time</span>
         </div>
-        <div className="flex items-end space-x-4">
-          <h1 className="text-4xl font-black text-slate-900 tracking-tighter">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-2 sm:gap-4">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tighter leading-tight">
             Resumen Operativo
           </h1>
-          <div className="flex items-center text-[10px] font-bold text-slate-400 uppercase tracking-widest pb-1.5 border-l border-slate-200 pl-4 h-8">
+          <div className="flex items-center text-[10px] font-bold text-slate-400 uppercase tracking-widest sm:pb-1.5 sm:border-l sm:border-slate-200 sm:pl-4 h-auto sm:h-8">
             <span className={`w-1.5 h-1.5 rounded-full mr-2 ${syncing ? 'bg-amber-400 animate-pulse' : 'bg-green-500'}`}></span>
-            Actualizado: {lastUpdate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            {lastUpdate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
           </div>
         </div>
       </div>
 
       {/* Controles */}
-      <div className="flex items-center space-x-3">
+      <div className="flex flex-wrap items-center gap-3">
 
         {/* ── Contenedor del botón Sync + Notificación ── */}
         <div className="relative">

@@ -1,29 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Loader2, AlertCircle, ChevronLeft, BarChart3, Zap } from 'lucide-react';
+import { 
+  Loader2, AlertCircle, ChevronLeft, BarChart3, Zap, 
+  Tag, Clock, Calendar, Hash, Flag
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 
-import { planeService, PlaneModule, ModuleIssue, ModuleStats } from '../../api/plane';
+import { 
+  planeService, 
+  PlaneModule, 
+  ModuleIssue, 
+  ModuleStats,
+  TaskByModule,
+  Priority
+} from '../../api/plane';
+import TaskCard from './TaskCard';
 
 interface ModuleKanbanProps {
   module: PlaneModule;
   onBack?: () => void;
   refreshTrigger?: number;
+  initialTasks?: TaskByModule[];
 }
 
-const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack, refreshTrigger }) => {
-  const [issues, setIssues] = useState<ModuleIssue[]>([]);
+const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack, refreshTrigger, initialTasks }) => {
+  const [tasks, setTasks] = useState<TaskByModule[]>(initialTasks || []);
   const [stats, setStats] = useState<ModuleStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialTasks);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialTasks) {
+       setTasks(initialTasks);
+    }
     loadModuleData();
-  }, [module.id, refreshTrigger]);
+  }, [module.id, refreshTrigger, initialTasks]);
 
   const loadModuleData = async () => {
     try {
-      setLoading(true);
+      if (!initialTasks) setLoading(true);
       setError(null);
 
       const [issuesData, statsData] = await Promise.all([
@@ -31,266 +46,237 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack, refreshTrig
         planeService.getModuleStats(module.id)
       ]);
 
-      setIssues(issuesData.issues);
+      // Map ModuleIssue to TaskByModule for consistency, preserving labels from initial tasks if fetch returns empty
+      const mappedTasks: TaskByModule[] = issuesData.issues.map(issue => {
+        const existingTask = tasks.find(t => t.id === issue.id);
+        const hasNewLabels = issue.labels && issue.labels.length > 0;
+        
+        return {
+          id: issue.id,
+          sequenceId: issue.sequenceId,
+          displayId: issue.displayId || issue.id,
+          name: issue.name,
+          priority: issue.priority as Priority,
+          state: issue.state,
+          stateId: '',
+          statusGroup: issue.statusGroup,
+          // Use new labels if present, otherwise preserve existing ones
+          labels: hasNewLabels ? issue.labels : (existingTask?.labels || []),
+          assignees: issue.assignees || [],
+          updatedAt: issue.updatedAt,
+          cycle: null, cycleId: null, startDate: null, dueDate: null
+        };
+      });
+
+      setTasks(mappedTasks);
       setStats(statsData.stats);
     } catch (err) {
       console.error('Error loading module data:', err);
-      setError('Error al cargar los datos del módulo');
-      toast.error('Error cargando módulo');
+      // If we have initialTasks, don't show full error UI, just keep showing what we have
+      if (!tasks.length) setError('Error al cargar los datos del módulo');
+      toast.error('Error sincronizando módulo');
     } finally {
       setLoading(false);
     }
   };
 
-  if (loading) {
+  if (loading && !tasks.length) {
     return (
-      <div className="flex justify-center items-center h-96">
-        <Loader2 size={32} className="animate-spin text-medellin-blue" />
+      <div className="flex flex-col justify-center items-center h-[60vh]">
+        <Loader2 size={40} className="animate-spin text-medellin-blue mb-4" />
+        <p className="text-white/40 font-bold uppercase tracking-widest text-xs">Cargando Tablero...</p>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center h-96 bg-white rounded-2xl border-2 border-red-200">
+      <div className="flex flex-col items-center justify-center h-96 bg-white rounded-2xl border-2 border-red-200 shadow-xl">
         <AlertCircle size={48} className="text-red-400 mb-4" />
-        <p className="text-red-600 font-semibold">{error}</p>
+        <p className="text-red-600 font-black uppercase tracking-tight">{error}</p>
       </div>
     );
   }
 
-  // Priority color mapping
-  const getPriorityColor = (priority: string | null) => {
-    if (priority === 'urgent') return 'bg-red-100 text-red-700';
-    if (priority === 'high') return 'bg-orange-100 text-orange-700';
-    if (priority === 'medium') return 'bg-yellow-100 text-yellow-700';
-    if (priority === 'low') return 'bg-green-100 text-green-700';
-    return 'bg-slate-100 text-slate-700';
+  // Priority Styles Minimalist
+  const getPriorityInfo = (priority: string | null) => {
+    const p = priority?.toLowerCase();
+    switch (p) {
+      case 'urgent': return { color: 'text-red-600', bg: 'bg-red-50', icon: <Flag size={10} className="fill-red-500" />, label: 'Urgente' };
+      case 'high': return { color: 'text-orange-600', bg: 'bg-orange-50', icon: <Flag size={10} className="fill-orange-500" />, label: 'Alta' };
+      case 'medium': return { color: 'text-blue-600', bg: 'bg-blue-50', icon: <Flag size={10} className="fill-blue-500" />, label: 'Media' };
+      case 'low': return { color: 'text-green-600', bg: 'bg-green-50', icon: <Flag size={10} className="fill-green-500" />, label: 'Baja' };
+      default: return { color: 'text-slate-400', bg: 'bg-slate-50', icon: <Flag size={10} />, label: 'Sin prioridad' };
+    }
   };
 
-  // Group issues by exact statusGroup for perfect match with top stats
-  const stateOrder = ['backlog', 'unstarted', 'started', 'blocked', 'completed', 'cancelled'];
-  const groupedIssues: Record<string, ModuleIssue[]> = {};
+  // Group tasks by exact statusGroup following the specific order requested
+  const stateOrder = ['backlog', 'blocked', 'unstarted', 'started', 'review', 'completed', 'cancelled'];
+  const groupedTasks: Record<string, TaskByModule[]> = {};
 
   stateOrder.forEach(state => {
-    groupedIssues[state] = [];
+    groupedTasks[state] = [];
   });
 
-  issues.forEach(issue => {
-    // Especial: 'En Revisión' a menudo pertenece a 'started', pero si quieren verlo separado 
-    // lo separamos si el nombre contiene "review" o "revisión".
-    const sName = issue.state.toUpperCase();
-    let group = (issue.statusGroup || 'backlog').toLowerCase();
+  tasks.forEach(task => {
+    const sName = task.state.toUpperCase();
+    let group = (task.statusGroup || 'backlog').toLowerCase();
     
+    // Explicit mapping for specific groups
     if (sName.includes('REVIEW') || sName.includes('REVISIÓN')) {
        group = 'review';
-       if (!groupedIssues['review']) groupedIssues['review'] = [];
+       if (!groupedTasks['review']) groupedTasks['review'] = [];
     }
-
-    if (sName.includes('BLOCK') || sName.includes('BLOQUEA')) {
+    if (sName.includes('BLOCK') || sName.includes('BLOQUEA') || group === 'blocked') {
        group = 'blocked';
-       if (!groupedIssues['blocked']) groupedIssues['blocked'] = [];
+       if (!groupedTasks['blocked']) groupedTasks['blocked'] = [];
+    }
+    if (group === 'unstarted' || sName.includes('PLANEADO')) {
+       group = 'unstarted';
     }
     
-    if (groupedIssues[group]) {
-      groupedIssues[group].push(issue);
+    if (groupedTasks[group]) {
+      groupedTasks[group].push(task);
     } else {
-      if (!groupedIssues[group]) groupedIssues[group] = [];
-      groupedIssues[group].push(issue);
+      if (!groupedTasks[group]) groupedTasks[group] = [];
+      groupedTasks[group].push(task);
     }
   });
 
-  // State display names in Spanish
   const getStateLabel = (stateName: string) => {
     const labels: Record<string, string> = {
-      'backlog': '📋 Backlog',
-      'unstarted': '🎯 Planeado',
-      'started': '⚙️ En Progreso',
-      'review': '👀 En Revisión',
-      'blocked': '🚧 Bloqueadas',
-      'completed': '✅ Completadas',
-      'cancelled': '❌ Cancelado'
+      'backlog': 'Backlog / Cola',
+      'blocked': 'Bloqueadas',
+      'unstarted': 'Planeado',
+      'started': 'En Ejecución',
+      'review': 'En Revisión',
+      'completed': 'Certificado',
+      'cancelled': 'Cancelado'
     };
     return labels[stateName.toLowerCase()] || stateName.toUpperCase();
   };
 
-  // Sort tasks in each column by recently updated (latest first)
-  Object.keys(groupedIssues).forEach(key => {
-    groupedIssues[key].sort((a, b) => {
-      const dateA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-      const dateB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-      return dateB - dateA; // Descending order (newest first)
-    });
-  });
+  const getColumnStyles = (state: string) => {
+    const s = state.toLowerCase();
+    switch (s) {
+      case 'completed': case 'certified': return 'bg-emerald-50/40 border-emerald-100/50';
+      case 'started': case 'progress': return 'bg-blue-50/40 border-blue-100/50';
+      case 'review': return 'bg-purple-50/40 border-purple-100/50';
+      case 'blocked': return 'bg-rose-50/40 border-rose-100/50';
+      case 'unstarted': return 'bg-amber-50/40 border-amber-100/50';
+      default: return 'bg-slate-50/40 border-slate-100/50';
+    }
+  };
 
-  const activeColumns = [...new Set([...stateOrder, ...Object.keys(groupedIssues)])].filter(c => groupedIssues[c]?.length > 0 || stateOrder.includes(c));
+  const activeColumns = [...new Set([...stateOrder, ...Object.keys(groupedTasks)])].filter(c => groupedTasks[c]?.length > 0 || stateOrder.includes(c));
 
   return (
-    <div className="space-y-6">
-      {/* Header with Back Button */}
-      <div className="bg-gradient-to-r from-medellin-blue to-medellin-blue-light p-6 rounded-2xl text-white">
-        <div className="flex flex-col md:flex-row md:items-center gap-4 md:gap-16 mb-2">
+    <div className="space-y-8">
+      {/* Header Premium */}
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/60 shadow-xl overflow-hidden relative group">
+        <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
+           <BarChart3 size={120} />
+        </div>
+        
+        <div className="relative flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-12">
           {onBack && (
-            <button
+            <motion.button
+              whileHover={{ x: -4 }}
               onClick={onBack}
-              className="flex items-center space-x-2 px-4 py-2 hover:bg-white/10 rounded-xl transition-all self-start shrink-0 group border border-white/10"
+              className="flex items-center space-x-2 px-5 py-2.5 bg-slate-100 hover:bg-medellin-blue hover:text-white rounded-2xl transition-all self-start group/back border border-slate-200/50"
             >
-              <ChevronLeft size={18} className="group-hover:-translate-x-1 transition-transform" />
-              <span className="text-xs font-black uppercase tracking-[0.2em]">Volver</span>
-            </button>
+              <ChevronLeft size={18} />
+              <span className="text-[11px] font-black uppercase tracking-[0.15em]">Volver al Grid</span>
+            </motion.button>
           )}
           <div className="flex-1">
-            <h2 className="text-3xl font-black mb-1 tracking-tight">{module.name}</h2>
-            <p className="text-blue-100/70 text-sm font-medium">{module.description || 'Módulo de gestión operativa'}</p>
+            <h2 className="text-3xl font-black text-slate-900 tracking-tight mb-2 uppercase">{module.name}</h2>
+            <div className="flex items-center gap-3">
+               <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-medellin-blue text-[10px] font-black uppercase tracking-widest border border-blue-100">Certificación Medellín</span>
+               <p className="text-slate-400 text-sm font-medium">{module.description || 'Seguimiento técnico y operativo de alto nivel.'}</p>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Stats Grid */}
+      {/* Stats Mini Grid */}
       {stats && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0 }}
-            className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
-          >
-            <p className="text-xs font-bold text-slate-600 uppercase">Total</p>
-            <p className="text-2xl font-black text-slate-900 mt-1">{issues.length}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 }}
-            className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
-          >
-            <p className="text-xs font-bold text-slate-600 uppercase">Completadas</p>
-            <p className="text-2xl font-black text-green-600 mt-1">{groupedIssues['completed']?.length || 0}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
-          >
-            <p className="text-xs font-bold text-slate-600 uppercase">En Progreso</p>
-            <p className="text-2xl font-black text-blue-600 mt-1">{groupedIssues['started']?.length || 0}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
-            className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
-          >
-            <p className="text-xs font-bold text-slate-600 uppercase">Bloqueadas</p>
-            <p className="text-2xl font-black text-red-600 mt-1">{groupedIssues['blocked']?.length || 0}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm"
-          >
-            <p className="text-xs font-bold text-slate-600 uppercase">Avance (Completadas)</p>
-            <p className="text-2xl font-black text-medellin-blue mt-1">
-              {issues.length > 0 ? Math.round(((groupedIssues['completed']?.length || 0) / issues.length) * 100) : 0}%
-            </p>
-          </motion.div>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          {[
+            { label: 'Universo Total', val: tasks.length, color: 'text-slate-900', bg: 'bg-white' },
+            { label: 'Certificado', val: (groupedTasks['completed']?.length || 0), color: 'text-emerald-500', bg: 'bg-emerald-50/30' },
+            { label: 'Ejecución', val: (groupedTasks['started']?.length || 0), color: 'text-blue-500', bg: 'bg-blue-50/30' },
+            { label: 'Bloqueadas', val: (groupedTasks['blocked']?.length || 0), color: 'text-rose-500', bg: 'bg-rose-50/30' },
+            { label: 'Tasa de Éxito', val: `${tasks.length > 0 ? Math.round(((groupedTasks['completed']?.length || 0) / tasks.length) * 100) : 0}%`, color: 'text-medellin-blue', bg: 'bg-blue-50/20' }
+          ].map((s, i) => (
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.05 }}
+              whileHover={{ y: -4, boxShadow: '0 10px 20px -10px rgba(0,0,0,0.1)' }}
+              className={`p-5 rounded-3xl border border-slate-200/60 shadow-sm ${s.bg} transition-all duration-300`}
+            >
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.15rem]">{s.label}</p>
+              <p className={`text-3xl font-black mt-2 tracking-tighter ${s.color}`}>{s.val}</p>
+            </motion.div>
+          ))}
         </div>
       )}
 
-      {/* Kanban Board */}
-      {issues.length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-96 bg-white rounded-2xl border-2 border-dashed border-slate-200">
-          <AlertCircle size={48} className="text-slate-300 mb-4" />
-          <p className="text-slate-500 font-semibold">No hay tareas en este módulo</p>
-        </div>
-      ) : (
-        <div className="bg-slate-50 p-4 sm:p-6 rounded-2xl border border-slate-200">
-          {/* Live Indicator */}
-          <div className="mb-6 flex items-center space-x-2 text-sm font-bold text-slate-600">
-            <div className="flex items-center space-x-2">
-              <Zap size={16} className="text-yellow-500 animate-pulse" />
-              <span>Actualizado en tiempo real</span>
-            </div>
-          </div>
-
-          {/* Kanban Columns */}
-          <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory">
-            {activeColumns.map((state, stateIndex) => {
-              const stateIssues = groupedIssues[state] || [];
-              return (
-                <motion.div
-                  key={state}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: stateIndex * 0.05 }}
-                  className="flex-shrink-0 w-[280px] sm:w-[320px] snap-center bg-white p-4 rounded-lg border border-slate-200 shadow-sm flex flex-col"
-                >
-                  {/* Column Header */}
-                  <div className="mb-4">
-                    <h3 className="font-bold text-slate-900 text-sm flex items-center justify-between">
-                      <span>{getStateLabel(state)}</span>
-                      <span className="text-xs bg-slate-100 px-2.5 py-1 rounded font-bold text-slate-600">
-                        {stateIssues.length}
-                      </span>
+      {/* Kanban Board Area */}
+      <div className="bg-slate-100/30 p-8 rounded-[3rem] border border-slate-200/50 overflow-hidden shadow-inner">
+        <div className="flex gap-8 overflow-x-auto pb-6 custom-scrollbar snap-x">
+          {activeColumns.map((state, stateIndex) => {
+            const stateTasks = groupedTasks[state] || [];
+            const colStyles = getColumnStyles(state);
+            return (
+              <div key={state} className={`flex-shrink-0 w-[320px] sm:w-[360px] snap-center flex flex-col min-h-[600px] rounded-[2.5rem] border p-6 ${colStyles} transition-colors duration-500 shadow-sm`}>
+                {/* Column Header */}
+                <div className="mb-6 flex items-center justify-between px-2">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-2 h-2 rounded-full ${state === 'completed' ? 'bg-emerald-500' : state === 'started' ? 'bg-blue-400' : 'bg-slate-300'}`} />
+                    <h3 className="font-black text-slate-800 text-[11px] uppercase tracking-[0.2rem]">
+                      {getStateLabel(state)}
                     </h3>
                   </div>
-
-                  {/* Column Content */}
-                  <div className="space-y-3 flex-1 overflow-y-auto max-h-[65vh] pr-1 custom-scrollbar">
-                    {stateIssues.length === 0 ? (
-                      <div className="flex items-center justify-center h-24 text-slate-400 text-xs font-semibold opacity-60">
-                        Sin tareas
-                      </div>
-                    ) : (
-                      stateIssues.map((issue) => (
-                        <motion.div
-                          key={issue.id}
-                          layout
-                          whileHover={{ y: -2, shadow: '0 8px 16px rgba(0,0,0,0.1)' }}
-                          className="p-3 bg-slate-50 rounded-lg border border-slate-200 hover:border-slate-300 transition-all cursor-pointer group"
-                        >
-                          {/* Issue ID */}
-                          <p className="text-xs font-bold text-slate-500 uppercase tracking-tighter">
-                            {issue.displayId || issue.id}
-                          </p>
-
-                          {/* Issue Name */}
-                          <p className="text-sm font-semibold text-slate-900 mt-1.5 line-clamp-2 group-hover:text-medellin-blue transition-colors">
-                            {issue.name}
-                          </p>
-
-                          {/* Issue Footer */}
-                          <div className="flex items-center justify-between mt-2.5 text-xs">
-                            {/* Priority Badge */}
-                            <span className={`px-2 py-0.5 rounded font-bold whitespace-nowrap ${getPriorityColor(issue.priority)
-                              }`}>
-                              {(!issue.priority || issue.priority.toLowerCase() === 'none') ? 'Sin prioridad' : issue.priority.charAt(0).toUpperCase() + issue.priority.slice(1)}
-                            </span>
-
-                            {/* Assignees Count */}
-                            {issue.assignees.length > 0 && (
-                              <span className="text-slate-500 font-semibold">
-                                👤 {issue.assignees.length}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Updated Date */}
-                          <p className="text-xs text-slate-400 mt-2">
-                            {issue.updatedAt ? new Date(issue.updatedAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }) : 'Sin fecha'}
-                          </p>
-                        </motion.div>
-                      ))
-                    )}
+                  <div className="flex items-center justify-center min-w-[24px] h-6 bg-white border border-slate-200 px-2 rounded-lg text-[10px] font-black text-slate-500 shadow-sm">
+                    {stateTasks.length}
                   </div>
-                </motion.div>
-              );
-            })}
-          </div>
+                </div>
+
+                {/* Column Content */}
+                <div className="space-y-5 flex-1 overflow-y-auto max-h-[75vh] pr-2 custom-scrollbar">
+                    {(groupedTasks[state] || []).map((task, idx) => (
+                      <motion.div
+                        key={task.id}
+                        layout
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ 
+                          delay: idx * 0.03,
+                          type: "spring",
+                          stiffness: 100
+                        }}
+                      >
+                        <TaskCard 
+                          task={task} 
+                          onClick={() => {/* Implement detail view if needed */}} 
+                        />
+                      </motion.div>
+                    ))}
+                    
+                    {(groupedTasks[state] || []).length === 0 && (
+                      <div className="flex flex-col items-center justify-center h-40 border-2 border-dashed border-slate-200/50 rounded-[2rem] opacity-30">
+                        <Zap size={24} className="text-slate-300" />
+                      </div>
+                    )}
+                </div>
+              </div>
+            );
+          })}
         </div>
-      )}
+      </div>
     </div>
   );
 };

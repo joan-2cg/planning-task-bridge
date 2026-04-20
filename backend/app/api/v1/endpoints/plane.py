@@ -4,7 +4,7 @@ from app.services.plane_service import PlaneService
 from app.services.sync_service import SyncService
 from app.repositories.plane import ProjectModuleRepository, ProjectStateRepository, ProjectIssueRepository, SystemConfigRepository
 from app.schemas.plane import PlaneConfigUpdate, SystemConfigSchema
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_current_user, get_db, get_plane_service, get_sync_service
 from app.models.user import User
 from datetime import datetime, timezone
 from typing import Optional
@@ -13,34 +13,67 @@ import logging
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+def _serialize_labels(labels_data):
+    """
+    Normaliza las etiquetas para que siempre sean una lista de objetos {name, color}.
+    Diseñada para ser infalible ante SQLAlchemy JSON columns y strings.
+    """
+    if labels_data is None:
+        return []
+    
+    # Si ya es una lista (SQLAlchemy JSON column suele devolver lista directamente)
+    if isinstance(labels_data, list):
+        items = labels_data
+    elif isinstance(labels_data, str):
+        import json
+        try:
+            items = json.loads(labels_data)
+        except:
+            return []
+    else:
+        return []
+
+    if not isinstance(items, list):
+        return []
+
+    serialized = []
+    for label in items:
+        if isinstance(label, dict):
+            serialized.append({
+                "name": label.get("name") or label.get("label", "Unknown"),
+                "color": label.get("color") or "#94a3b8"
+            })
+        elif isinstance(label, str):
+            serialized.append({
+                "name": label,
+                "color": "#94a3b8"
+            })
+    return serialized
+
 async def run_sync_in_background():
-    """
-    Función de ayuda para ejecutar la sincronización de forma asíncrona y segura.
-    """
+    """Ejecuta sincronización en segundo plano con sesión propia."""
     from app.db.session import SessionLocal
+    from app.services.sync_service import SyncService
     db = SessionLocal()
     try:
         sync_service = SyncService(db)
         await sync_service.sync_project_data()
-    except Exception as e:
-        logger.error(f"Error en sincronización de fondo: {e}")
     finally:
         db.close()
 
 @router.get("/stats")
 async def get_stats(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    plane_service: PlaneService = Depends(get_plane_service),
+    sync_service: SyncService = Depends(get_sync_service),
     background_tasks: BackgroundTasks = BackgroundTasks()
 ):
     try:
-        plane_service = PlaneService(db)
         stats = await plane_service.get_project_analytics()
         
         if stats.totalIssues == 0:
             logger.info("🗄️ DB vacía. Programando sincronización en segundo plano")
-            # Evitar sincronización síncrona que bloquea la UI; lanzar background task
-            background_tasks.add_task(run_sync_in_background)
+            background_tasks.add_task(sync_service.sync_project_data)
             return {"status": "success", "data": stats, "message": "DB vacía. Sincronización en background iniciada."}
         
         return {"status": "success", "data": stats}
@@ -52,10 +85,9 @@ async def get_stats(
 async def get_recent_issues(
     limit: int = 15,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    plane_service: PlaneService = Depends(get_plane_service)
 ):
     try:
-        plane_service = PlaneService(db)
         issues = await plane_service.get_recent_issues(limit)
         return {"status": "success", "data": issues}
     except Exception as e:
@@ -66,10 +98,9 @@ async def get_recent_issues(
 async def get_kanban_board(
     module_name: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    plane_service: PlaneService = Depends(get_plane_service)
 ):
     try:
-        plane_service = PlaneService(db)
         board = await plane_service.get_issues_by_module(module_name)
         return {"status": "success", "data": board}
     except Exception as e:
@@ -79,27 +110,20 @@ async def get_kanban_board(
 @router.get("/modules")
 async def list_modules(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    sync_service: SyncService = Depends(get_sync_service)
 ):
     """Retorna todos los módulos con estadísticas"""
     try:
+        from app.repositories.plane import ProjectModuleRepository, ProjectStateRepository
         module_repo = ProjectModuleRepository(db)
         state_repo = ProjectStateRepository(db)
         
-        # Obtener módulos de la BD
         modules = module_repo.get_all()
-        logger.debug(f"📚 [MODULES] {len(modules) if modules else 0} módulos en BD")
-        
-        # Si BD está vacía, sincronizar (pero no fallar si falla sync)
         if not modules:
-            logger.warning("⚠️ [MODULES] Base de datos vacía. Intentando sincronización...")
-            try:
-                sync_service = SyncService(db)
-                await sync_service.sync_project_data()
-                modules = module_repo.get_all()
-                logger.info(f"✅ [MODULES] Sincronización completada: {len(modules) if modules else 0} módulos")
-            except Exception as sync_error:
-                logger.error(f"❌ [MODULES] Error en sincronización: {str(sync_error)}")
+            logger.warning("⚠️ [MODULES] Base de datos vacía. Sincronizando...")
+            await sync_service.sync_project_data()
+            modules = module_repo.get_all()
         
         if not modules:
             logger.info("📚 [MODULES] Sin módulos disponibles, retornando []")
@@ -362,21 +386,19 @@ async def debug_modules(
 @router.post("/sync")
 async def trigger_sync(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    sync_service: SyncService = Depends(get_sync_service)
 ):
     try:
-        logger.info("📡 [SYNC] Sincronización iniciada (Síncrona)")
-        sync_service = SyncService(db)
+        logger.info("📡 [SYNC] Sincronización manual iniciada")
         await sync_service.sync_project_data()
-        logger.info("✅ [SYNC] Sincronización completada exitosamente")
         return {
             "status": "success",
             "message": "Sincronización completada exitosamente.",
             "data": {"status": "completed"}
         }
     except Exception as e:
-        logger.error(f"❌ Fallo al realizar sync síncrono: {str(e)}")
-        raise HTTPException(status_code=500, detail="Error en sincronización síncrona")
+        logger.error(f"❌ Fallo al realizar sync: {str(e)}")
+        raise HTTPException(status_code=500, detail="Error en sincronización")
 
 @router.get("/check-updates")
 async def check_updates(
@@ -424,7 +446,8 @@ async def check_updates(
 @router.get("/tasks-by-module")
 async def get_tasks_by_module(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    plane_service: PlaneService = Depends(get_plane_service)
 ):
     """
     Retorna tareas agrupadas por módulo con estadísticas.
@@ -511,7 +534,7 @@ async def get_tasks_by_module(
                             "priority": getattr(task, 'priority', None),
                             "cycle": getattr(task, 'cycle_name', None) if hasattr(task, 'cycle_name') else None,
                             "cycleId": getattr(task, 'cycle_id', None) if hasattr(task, 'cycle_id') else None,
-                            "labels": getattr(task, 'labels', None) or [],
+                            "labels": _serialize_labels(getattr(task, 'labels', None)),
                             "startDate": task.start_date.replace(tzinfo=timezone.utc).isoformat() if hasattr(task, 'start_date') and task.start_date else None,
                             "dueDate": task.due_date.replace(tzinfo=timezone.utc).isoformat() if hasattr(task, 'due_date') and task.due_date else None,
                             "state": state_obj.name if state_obj else "Unknown",
@@ -631,7 +654,7 @@ async def get_tasks_filtered(
                     "priority": task.priority,
                     "cycle": cycle_name,
                     "cycleId": cycle_id_val,
-                    "labels": task.labels or [],
+                    "labels": _serialize_labels(task.labels),
                     "startDate": task.start_date.replace(tzinfo=timezone.utc).isoformat() if task.start_date else None,
                     "dueDate": task.due_date.replace(tzinfo=timezone.utc).isoformat() if task.due_date else None,
                     "state": state.name if state else "Unknown",
@@ -681,7 +704,8 @@ async def get_tasks_filtered(
 @router.get("/filter-options")
 async def get_filter_options(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    plane_service: PlaneService = Depends(get_plane_service)
 ):
     """
     Retorna todas las opciones disponibles para filtros (cycles, labels, priorities).
@@ -714,7 +738,7 @@ async def get_filter_options(
                 {"id": cid, "name": cname}
                 for cid, cname in sorted(cycles.items(), key=lambda x: x[1])
             ],
-            "labels": sorted(list(labels))
+            "labels": sorted(labels, key=lambda x: x['name'])
         }
         
         logger.info(f"📊 [FILTER] GET /filter-options - {len(priorities)} priorities, {len(cycles)} cycles, {len(labels)} labels")
@@ -767,7 +791,7 @@ async def update_plane_config(
 @router.get("/config/test-connection")
 async def test_plane_connection(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    plane_service: PlaneService = Depends(get_plane_service)
 ):
     """Prueba la conexión con Plane usando la configuración actual"""
     try:

@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = "your-super-secret-key-here"  # Cambiar en producción
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 días
+    
+    # FIRST USER (Se cargan del .env)
+    FIRST_SUPERUSER: str = "admin@medellin.gov.co"
+    FIRST_SUPERUSER_PASSWORD: str = "admin123"
 
     # DATABASE
     POSTGRES_SERVER: str = "localhost"

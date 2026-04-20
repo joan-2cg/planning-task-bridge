@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  LogOut, Bell, LayoutDashboard, Settings, 
+import {
+  LogOut, Bell, LayoutDashboard, Settings,
   Search, Menu, Clock, ShieldCheck, Layout as LayoutIcon,
   RefreshCw, Zap, CheckCircle2, AlertCircle
 } from 'lucide-react';
@@ -18,7 +18,7 @@ import DashboardHeader from './dashboard/DashboardHeader';
 import StatsGrid from './dashboard/StatsGrid';
 import ActivityTable from './dashboard/ActivityTable';
 import DistributionChart from './dashboard/DistributionChart';
-import ModuleProgress from './dashboard/ModuleProgress';
+// import ModuleProgress from './dashboard/ModuleProgress';
 
 // ── Indicador LIVE ────────────────────────────────────────────────────────────
 const LiveIndicator: React.FC<{ mode: RefreshMode; lastUpdate: Date }> = ({ mode, lastUpdate }) => {
@@ -81,10 +81,10 @@ const Dashboard = () => {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  const [stats, setStats]           = useState<PlaneStats | null>(null);
+  const [stats, setStats] = useState<PlaneStats | null>(null);
   const [recentIssues, setRecentIssues] = useState<RecentIssue[]>([]);
-  const [loading, setLoading]       = useState(true);
-  const [syncing, setSyncing]       = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
   const [hasUpdates, setHasUpdates] = useState(false);
   const [refreshMode, setRefreshMode] = useState<RefreshMode>('idle');
@@ -131,11 +131,11 @@ const Dashboard = () => {
   useAutoRefresh({
     enabled: !!user && !loading,
     localRefreshMs: 60_000,   // re-render desde BD local cada 60 s
-    planeCheckMs:   60_000,   // detectar cambios en Plane cada 60 s
+    planeCheckMs: 60_000,   // detectar cambios en Plane cada 60 s
     onLocalRefresh: () => fetchLocalData(false),
-    onAutoSync:     handleAutoSync,
-    checkUpdates:   planeService.checkUpdates,
-    onModeChange:   setRefreshMode,
+    onAutoSync: handleAutoSync,
+    checkUpdates: planeService.checkUpdates,
+    onModeChange: setRefreshMode,
   });
 
   // ── Sincronización manual ─────────────────────────────────────────────────
@@ -226,10 +226,6 @@ const Dashboard = () => {
 
             <StatsGrid stats={stats} loading={loading} />
 
-            <div className="w-full">
-              <ModuleProgress stats={stats} loading={loading} />
-            </div>
-
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
               <div className="xl:col-span-4 h-full">
                 <DistributionChart
@@ -246,6 +242,7 @@ const Dashboard = () => {
                     status: i.status,
                     statusGroup: i.statusGroup || 'backlog',
                     priority: i.priority,
+                    labels: i.labels || [],
                     modules: i.modules,
                     updatedAt: i.updatedAt,
                   }))}
@@ -258,9 +255,9 @@ const Dashboard = () => {
           <footer className="mt-12 py-8 border-t border-slate-200 flex justify-between items-center text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">
             <div className="flex items-center">
               <ShieldCheck size={14} className="mr-2 text-medellin-blue" />
-              Medellín GC-Monitor v2.0 — Enterprise Edition
+              Medellín GC-Monitor v2.0
             </div>
-            <div>© 2024 Alcaldía de Medellín — Conectado a Plane API</div>
+            <div>© 2026 Alcaldía de Medellín — Conectado a Plane API</div>
           </footer>
         </main>
       </div>

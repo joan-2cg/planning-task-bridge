@@ -361,7 +361,6 @@ const ModulesPage = () => {
                         <ModuleCard
                           module={module}
                           onClick={() => handleSelectModule(module)}
-                          isSelected={selectedModule?.id === module.id}
                           index={index}
                         />
                       </motion.div>

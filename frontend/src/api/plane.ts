@@ -30,6 +30,11 @@ export interface PlaneStats {
 
 // --- STANDARDIZED CORE TYPES (CAMELCASE) ---
 
+export interface LabelItem {
+  name: string;
+  color: string;
+}
+
 export interface RecentIssue {
   id: string;
   sequenceId: number;
@@ -38,6 +43,7 @@ export interface RecentIssue {
   status: string;
   statusGroup: string;
   priority: Priority;
+  labels: LabelItem[];
   modules: string[];
   updatedAt: string;
 }
@@ -51,7 +57,7 @@ export interface KanbanIssue {
   state: string;
   statusGroup: string;
   assignees: string[];
-  labels: { name: string; color?: string }[];
+  labels: LabelItem[];
   isBlocked: boolean;
   updatedAt: string;
 }
@@ -84,8 +90,9 @@ export interface ModuleIssue {
   name: string;
   state: string;
   statusGroup: string;
-  priority: Priority;
+  priority: string | null;
   assignees: string[];
+  labels: LabelItem[];
   updatedAt: string;
 }
 
@@ -121,11 +128,12 @@ export interface TaskByModule {
   priority: Priority;
   cycle: string | null;
   cycleId: string | null;
-  labels: string[];
+  labels: LabelItem[];
   startDate: string | null;
   dueDate: string | null;
   state: string;
   stateId: string;
+  statusGroup?: string;
   assignees: string[];
   updatedAt: string | null;
 }
@@ -151,7 +159,7 @@ export interface TasksByModuleResponse {
 export interface FilterOptions {
   priorities: string[];
   cycles: Array<{ id: string; name: string }>;
-  labels: string[];
+  labels: LabelItem[];
 }
 
 export interface TasksFilteredResponse extends TasksByModuleResponse {

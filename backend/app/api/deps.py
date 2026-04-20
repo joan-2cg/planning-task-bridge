@@ -31,3 +31,11 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise credentials_exception
         
     return user
+
+def get_plane_service(db: Session = Depends(get_db)):
+    from app.services.plane_service import PlaneService
+    return PlaneService(db)
+
+def get_sync_service(db: Session = Depends(get_db)):
+    from app.services.sync_service import SyncService
+    return SyncService(db)

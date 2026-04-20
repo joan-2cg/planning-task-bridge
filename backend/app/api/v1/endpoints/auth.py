@@ -32,7 +32,7 @@ def login(login_data: LoginRequest, db: Session = Depends(get_db)):
     
     # 2. Verificar contraseña
     if not verify_password(login_data.password, user.hashed_password):
-        logger.warning(f"Login fallido: Contraseña incorrecta para {login_data.email}.")
+        logger.warning(f"Login fallido: Contraseña incorrecta para {login_data.email}. (Longitud recibida: {len(login_data.password)})")
         # Para diagnóstico temporal, mostramos si el hash empieza por $2b$ (Bcrypt)
         logger.info(f"Formato de hash en DB: {user.hashed_password[:10]}...")
         raise HTTPException(

@@ -21,6 +21,10 @@ const StatsGrid: React.FC<StatsGridProps> = ({ stats, loading }) => {
 
   if (!stats) return null;
 
+  const activeModulesCount = stats.moduleStats.filter(
+    m => m.name !== 'General' && m.totalIssues > 0
+  ).length;
+
   const cards = [
     { 
       label: 'Tareas Totales', 
@@ -46,7 +50,7 @@ const StatsGrid: React.FC<StatsGridProps> = ({ stats, loading }) => {
     },
     { 
       label: 'Módulos Activos', 
-      value: stats.moduleStats.length, 
+      value: activeModulesCount, 
       icon: Layers, 
       color: 'text-purple-600', 
       bg: 'bg-purple-50' 
@@ -54,7 +58,7 @@ const StatsGrid: React.FC<StatsGridProps> = ({ stats, loading }) => {
   ];
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
       {cards.map((card, idx) => (
         <StatCard key={idx} {...card} />
       ))}

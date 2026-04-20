@@ -147,6 +147,23 @@ class PlaneClient:
                 
         return valid_issues
 
+    async def fetch_labels(self) -> List[Dict]:
+        """
+        Obtiene todas las etiquetas del proyecto con nombre y color.
+        Retorna raw dicts para máxima flexibilidad.
+        """
+        results = await self._fetch_all_pages("labels")
+        valid = []
+        for l in results:
+            if isinstance(l, dict) and l.get('id'):
+                valid.append({
+                    "id": l["id"],
+                    "name": l.get("name", ""),
+                    "color": l.get("color", "#94a3b8")
+                })
+        logger.info(f"🏷️ [LABELS] Indexadas {len(valid)} etiquetas del proyecto")
+        return valid
+
     async def fetch_states(self) -> List[PlaneState]:
         results = await self._fetch_all_pages("states")
         return [PlaneState(**s) for s in results if isinstance(s, dict)]

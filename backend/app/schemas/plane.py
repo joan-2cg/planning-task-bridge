@@ -37,6 +37,7 @@ class PlaneIssue(BaseModel):
     parent: Optional[Any] = None
     assignee_details: List[PlaneAssignee] = []
     label_details: List[PlaneLabel] = []
+    labels: List[str] = [] # Captura los IDs originales de Plane
     # Flexibilidad total para módulos
     module_ids: Optional[List[Any]] = [] 
     module_details: Optional[List[Any]] = []
