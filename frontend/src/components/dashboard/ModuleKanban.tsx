@@ -29,56 +29,69 @@ const ModuleKanban: React.FC<ModuleKanbanProps> = ({ module, onBack, refreshTrig
   const [loading, setLoading] = useState(!initialTasks);
   const [error, setError] = useState<string | null>(null);
 
+  // Guard: Si el módulo es nulo (puede ocurrir durante transiciones rápidas), no renderizar nada pesado
+  if (!module) return null;
+
   useEffect(() => {
-    if (initialTasks) {
-       setTasks(initialTasks);
-    }
-    loadModuleData();
-  }, [module.id, refreshTrigger, initialTasks]);
+    let isMounted = true;
 
-  const loadModuleData = async () => {
-    try {
-      if (!initialTasks) setLoading(true);
-      setError(null);
+    const init = async () => {
+      // If we have initialTasks, don't show the full-screen loader
+      const hasPreviousData = tasks.length > 0 || (initialTasks && initialTasks.length > 0);
+      
+      try {
+        if (!hasPreviousData) setLoading(true);
+        setError(null);
 
-      const [issuesData, statsData] = await Promise.all([
-        planeService.getModuleIssues(module.id),
-        planeService.getModuleStats(module.id)
-      ]);
+        const [issuesData, statsData] = await Promise.all([
+          planeService.getModuleIssues(module.id),
+          planeService.getModuleStats(module.id)
+        ]);
 
-      // Map ModuleIssue to TaskByModule for consistency, preserving labels from initial tasks if fetch returns empty
-      const mappedTasks: TaskByModule[] = issuesData.issues.map(issue => {
-        const existingTask = tasks.find(t => t.id === issue.id);
-        const hasNewLabels = issue.labels && issue.labels.length > 0;
+        if (!isMounted) return;
+
+        // Optimize lookup with a Map
+        const tasksMap = new Map(tasks.length > 0 ? tasks.map(t => [t.id, t]) : (initialTasks?.map(t => [t.id, t]) || []));
         
-        return {
-          id: issue.id,
-          sequenceId: issue.sequenceId,
-          displayId: issue.displayId || issue.id,
-          name: issue.name,
-          priority: issue.priority as Priority,
-          state: issue.state,
-          stateId: '',
-          statusGroup: issue.statusGroup,
-          // Use new labels if present, otherwise preserve existing ones
-          labels: hasNewLabels ? issue.labels : (existingTask?.labels || []),
-          assignees: issue.assignees || [],
-          updatedAt: issue.updatedAt,
-          cycle: null, cycleId: null, startDate: null, dueDate: null
-        };
-      });
+        // Map ModuleIssue to TaskByModule for consistency
+        const mappedTasks: TaskByModule[] = issuesData.issues.map(issue => {
+          const existingTask = tasksMap.get(issue.id);
+          const hasNewLabels = issue.labels && issue.labels.length > 0;
+          
+          return {
+            id: issue.id,
+            sequenceId: issue.sequenceId,
+            displayId: issue.displayId || issue.id,
+            name: issue.name,
+            priority: issue.priority as Priority,
+            state: issue.state,
+            stateId: '',
+            statusGroup: issue.statusGroup,
+            // Use new labels if present, otherwise preserve existing ones
+            labels: hasNewLabels ? issue.labels : (existingTask?.labels || []),
+            assignees: issue.assignees || [],
+            updatedAt: issue.updatedAt,
+            cycle: null, cycleId: null, startDate: null, dueDate: null
+          };
+        });
 
-      setTasks(mappedTasks);
-      setStats(statsData.stats);
-    } catch (err) {
-      console.error('Error loading module data:', err);
-      // If we have initialTasks, don't show full error UI, just keep showing what we have
-      if (!tasks.length) setError('Error al cargar los datos del módulo');
-      toast.error('Error sincronizando módulo');
-    } finally {
-      setLoading(false);
-    }
-  };
+        setTasks(mappedTasks);
+        setStats(statsData.stats);
+      } catch (err) {
+        if (!isMounted) return;
+        console.error('🚀 [KANBAN] Sync Error:', err);
+        // Only show error if we have absolutely no data to show
+        if (!hasPreviousData && !tasks.length) {
+          setError('Error al cargar los datos del módulo');
+        }
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    init();
+    return () => { isMounted = false; };
+  }, [module.id, refreshTrigger, initialTasks]);
 
   if (loading && !tasks.length) {
     return (

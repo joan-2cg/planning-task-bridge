@@ -30,7 +30,8 @@ class Settings(BaseSettings):
 
     class Config:
         case_sensitive = True
-        env_file = ".env"
+        env_file = (".env", "../.env")
+        extra = "ignore"
 
     def get_database_url(self) -> str:
         if self.DATABASE_URL:

@@ -27,8 +27,8 @@ interface UseAutoRefreshOptions {
  * 2. Detección de cambios en Plane cada `planeCheckMs` ms → auto-sincroniza o notifica
  */
 export function useAutoRefresh({
-  localRefreshMs = 90_000,
-  planeCheckMs = 60_000,
+  localRefreshMs = 45_000,
+  planeCheckMs = 20_000,
   onLocalRefresh,
   onAutoSync,
   onPlaneChangesDetected,

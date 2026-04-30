@@ -175,12 +175,17 @@ export interface TasksFilteredResponse extends TasksByModuleResponse {
 
 export const planeService = {
   getStats: async () => {
-    const response = await api.get<{ status: string; data: PlaneStats }>('plane/stats');
+    // Analytics can be heavy, increasing timeout to 60s
+    const response = await api.get<{ status: string; data: PlaneStats }>('plane/stats', { 
+      timeout: 60000 
+    });
     return response.data.data;
   },
 
   getRecentIssues: async (limit: number = 15) => {
-    const response = await api.get<{ status: string; data: RecentIssue[] }>(`plane/issues/recent?limit=${limit}`);
+    const response = await api.get<{ status: string; data: RecentIssue[] }>(`plane/issues/recent?limit=${limit}`, {
+      timeout: 60000
+    });
     return response.data.data;
   },
 
@@ -200,7 +205,9 @@ export const planeService = {
   },
 
   getModules: async () => {
-    const response = await api.get<{ status: string; data: PlaneModule[] }>('plane/modules');
+    const response = await api.get<{ status: string; data: PlaneModule[] }>('plane/modules', {
+      timeout: 60000
+    });
     return response.data.data;
   },
   
@@ -215,7 +222,9 @@ export const planeService = {
   },
 
   getTasksByModule: async () => {
-    const response = await api.get<TasksByModuleResponse>('plane/tasks-by-module');
+    const response = await api.get<TasksByModuleResponse>('plane/tasks-by-module', {
+      timeout: 60000
+    });
     return response.data.modules;
   },
 

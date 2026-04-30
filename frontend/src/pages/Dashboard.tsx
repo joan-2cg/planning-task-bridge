@@ -7,13 +7,16 @@ import { planeService, PlaneStats, RecentIssue } from '../api/plane';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import StatsGrid from '../components/dashboard/StatsGrid';
 import ActivityTable from '../components/dashboard/ActivityTable';
-// import ModuleProgress from '../components/dashboard/ModuleProgress';
 import DistributionChart from '../components/dashboard/DistributionChart';
 
+// Global cache for Dashboard to ensure immediate UI feedback
+let dashboardStatsCache: PlaneStats | null = null;
+let dashboardIssuesCache: RecentIssue[] = [];
+
 const DashboardPage: React.FC = () => {
-    const [stats, setStats] = useState<PlaneStats | null>(null);
-    const [recentIssues, setRecentIssues] = useState<RecentIssue[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [stats, setStats] = useState<PlaneStats | null>(dashboardStatsCache);
+    const [recentIssues, setRecentIssues] = useState<RecentIssue[]>(dashboardIssuesCache);
+    const [loading, setLoading] = useState(!dashboardStatsCache);
     const [syncing, setSyncing] = useState(false);
     const [fetchingAudit, setFetchingAudit] = useState(false);
     const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
@@ -21,23 +24,43 @@ const DashboardPage: React.FC = () => {
 
     const fetchData = useCallback(async (isInitial = false) => {
         try {
-            if (isInitial) setLoading(true);
+            if (isInitial && !dashboardStatsCache) setLoading(true);
             
-            // Execute non-blocking parallel fetch
-            planeService.getStats().then(s => {
+            const results = await Promise.allSettled([
+                planeService.getStats(),
+                planeService.getRecentIssues()
+            ]);
+
+            let hasErrors = false;
+
+            if (results[0].status === 'fulfilled') {
+                const s = results[0].value;
                 setStats(s);
-                if (isInitial) setLoading(false);
-            }).catch(e => console.error("Stats Error", e));
+                dashboardStatsCache = s;
+            } else {
+                console.error("Stats Error", results[0].reason);
+                hasErrors = true;
+            }
 
-            planeService.getRecentIssues().then(i => {
+            if (results[1].status === 'fulfilled') {
+                const i = results[1].value;
                 setRecentIssues(i);
-            }).catch(e => console.error("Issues Error", e));
+                dashboardIssuesCache = i;
+            } else {
+                console.error("Issues Error", results[1].reason);
+                hasErrors = true;
+            }
 
+            if (hasErrors && !dashboardStatsCache && isInitial) {
+                toast.error("Error al obtener datos del servidor. Reintentando en segundo plano...");
+            }
+            
             setLastUpdate(new Date());
             setHasUpdates(false);
         } catch (e) {
             console.error("Dashboard Load Error", e);
-            if (isInitial) setLoading(false);
+        } finally {
+            setLoading(false);
         }
     }, []);
 
@@ -142,7 +165,7 @@ const DashboardPage: React.FC = () => {
                     </div>
                     <div className="lg:col-span-8 h-full">
                         <ActivityTable
-                            items={recentIssues.map(i => ({
+                            items={(recentIssues || []).map(i => ({
                                 id: i.id,
                                 displayId: i.displayId,
                                 name: i.name,
@@ -150,7 +173,7 @@ const DashboardPage: React.FC = () => {
                                 statusGroup: i.statusGroup || 'backlog',
                                 priority: i.priority,
                                 labels: i.labels || [],
-                                modules: i.modules,
+                                modules: i.modules || [],
                                 updatedAt: i.updatedAt
                             }))}
                             loading={loading}

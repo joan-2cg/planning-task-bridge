@@ -1,9 +1,10 @@
+import logging
+import asyncio
 from sqlalchemy.orm import Session
 from datetime import datetime
 from app.services.plane_client import plane_client
 from app.repositories.plane import ProjectIssueRepository, ProjectStateRepository, ProjectModuleRepository
 
-import logging
 logger = logging.getLogger(__name__)
 
 class SyncService:
@@ -21,29 +22,48 @@ class SyncService:
         sync_start_time = datetime.utcnow()
         logger.info("🚀 [SYNC] Iniciando sincronización de módulos y tareas...")
         
+        # Limpiar cache de Redis para asegurar datos frescos durante sync manual
+        try:
+            plane_client.clear_cache()
+        except Exception as e:
+            logger.warning(f"⚠️ [SYNC] No se pudo limpiar cache de Redis: {e}")
+        
         modules_synced = 0
         issues_synced = 0
         issues_with_modules = 0
         plane_issues = None
         
+        # 1, 2 & 3. Descarga de datos en paralelo (Velocidad máxima)
+        logger.info("⏳ [SYNC] Descargando módulos, estados, etiquetas e issues en paralelo...")
+        
+        # Preparamos los fetches (solo lectura, sin tocar DB aún)
+        tasks = [
+            plane_client.fetch_modules(),
+            plane_client.fetch_states(),
+            plane_client.fetch_labels(),
+            plane_client.fetch_issues(force_fresh=True) if sync_issues else asyncio.sleep(0, result=[])
+        ]
+        
+        # Ejecutamos todas las peticiones API al mismo tiempo
+        raw_modules, raw_states, raw_labels, plane_issues = await asyncio.gather(*tasks)
+        
+        # 4. Procesamiento secuencial en BD (Evita problemas de concurrencia con la Sesión)
         if sync_modules:
-            modules_synced = await self._sync_modules()
+            modules_synced = self._process_modules_db(raw_modules)
+        
         if sync_states:
-            await self._sync_states()
-        # Cargar catálogo de labels para resolución de IDs durante sync de issues
-        label_catalog = {}
-        try:
-            raw_labels = await plane_client.fetch_labels()
-            label_catalog = {l["id"]: {"name": l["name"], "color": l["color"]} for l in raw_labels}
-            logger.info(f"🏷️ [SYNC] Catálogo de labels cargado: {len(label_catalog)} etiquetas")
-        except Exception as e:
-            logger.warning(f"⚠️ [SYNC] No se pudo cargar catálogo de labels: {e}")
+            self._process_states_db(raw_states)
+            
+        label_catalog = {l["id"]: {"name": l["name"], "color": l["color"]} for l in raw_labels}
+        
         if sync_issues:
-            plane_issues, issues_synced = await self._sync_issues(label_catalog)
+            _, issues_synced = await self._process_issues_db(plane_issues, label_catalog)
+
+        # 5. Asociar Módulos (Correcto y Rápido)
         if associate_modules:
-            if plane_issues is None:
-                plane_issues = await plane_client.fetch_issues(force_fresh=True)
-            issues_with_modules = await self._associate_modules_to_issues(plane_issues)
+            # Volvemos a usar el endpoint específico de cada módulo para máxima fiabilidad,
+            # pero lo hacemos en paralelo para mantener la velocidad.
+            issues_with_modules = await self._associate_modules_parallel(raw_modules)
         if cleanup_orphans:
             await self._cleanup_orphans(sync_start_time)
             await self._purge_stale_modules(sync_start_time)
@@ -64,146 +84,131 @@ class SyncService:
         logger.info(f"✅ [SYNC] Sincronización completada: {sync_result}")
         return sync_result
 
-    async def _sync_modules(self):
+    def _process_modules_db(self, plane_modules):
         modules_synced = 0
-        logger.info("📚 [SYNC] Paso 1: Sincronizando módulos...")
-        try:
-            plane_modules = await plane_client.fetch_modules()
-            logger.debug(f"📚 [MODULES] Raw data: {len(plane_modules)} módulos encontrados")
-            for pm in plane_modules:
-                try:
-                    self.module_repo.create_or_update({
-                        'id': pm.id,
-                        'name': pm.name,
-                        'description': getattr(pm, 'description', ''),
-                        'status': getattr(pm, 'status', None),
-                        'sync_date': datetime.utcnow()
-                    })
-                    modules_synced += 1
-                    logger.debug(f"✅ [MODULES] Sincronizado: {pm.id} -> {pm.name}")
-                except Exception as e:
-                    logger.error(f"❌ [MODULES] Error sincronizando módulo {pm.id}: {e}")
-            logger.info(f"📚 [SYNC] Módulos sincronizados: {modules_synced}/{len(plane_modules)}")
-        except Exception as e:
-            logger.error(f"❌ [SYNC] Error en PASO 1 (módulos): {e}", exc_info=True)
+        for pm in plane_modules:
+            try:
+                self.module_repo.create_or_update({
+                    'id': pm.id,
+                    'name': pm.name,
+                    'description': getattr(pm, 'description', ''),
+                    'status': getattr(pm, 'status', None),
+                    'sync_date': datetime.utcnow()
+                })
+                modules_synced += 1
+            except Exception as e:
+                logger.error(f"❌ [MODULES] Error en BD para módulo {pm.id}: {e}")
         return modules_synced
 
-    async def _sync_states(self):
-        logger.info("🔄 [SYNC] Paso 2: Sincronizando estados...")
-        try:
-            plane_states = await plane_client.fetch_states()
-            logger.debug(f"📊 [STATES] {len(plane_states)} estados encontrados")
-            for ps in plane_states:
-                self.state_repo.create_or_update({
-                    'id': ps.id,
-                    'name': ps.name,
-                    'group': ps.group,
-                    'color': ps.color
-                })
-            logger.info(f"✅ [SYNC] Estados sincronizados: {len(plane_states)}")
-        except Exception as e:
-            logger.error(f"❌ [SYNC] Error en PASO 2 (estados): {e}", exc_info=True)
+    def _process_states_db(self, plane_states):
+        for ps in plane_states:
+            self.state_repo.create_or_update({
+                'id': ps.id,
+                'name': ps.name,
+                'group': ps.group,
+                'color': ps.color
+            })
 
-    async def _sync_issues(self, label_catalog=None):
+    async def _process_issues_db(self, plane_issues, label_catalog):
         issues_synced = 0
-        logger.info("📝 [SYNC] Paso 3: Sincronizando tareas...")
-        plane_issues = []
-        if label_catalog is None:
-            label_catalog = {}
-        try:
-            plane_issues = await plane_client.fetch_issues(force_fresh=True)
-            logger.debug(f"📋 [ISSUES] {len(plane_issues)} tareas encontradas")
-            for pi in plane_issues:
-                try:
-                    proj_id = None
-                    if pi.project_detail and isinstance(pi.project_detail, dict):
-                        proj_id = pi.project_detail.get('identifier')
-                    
-                    # RESOLUCIÓN PROFUNDA DE ETIQUETAS: de IDs a objetos [{name, color}]
-                    resolved_labels = []
-                    
-                    # Opción A: Detalles ya presentes (poco común pero posible)
-                    if hasattr(pi, 'label_details') and pi.label_details:
-                        resolved_labels = [l.model_dump() for l in pi.label_details]
-                    
-                    # Opción B: Mapeo de IDs (labels field) contra el catálogo global
-                    # Esto es lo más común en Plane API
-                    if not resolved_labels:
-                        raw_label_ids = getattr(pi, 'labels', []) or []
-                        if isinstance(raw_label_ids, list):
-                            for lid in raw_label_ids:
-                                if lid in label_catalog:
-                                    resolved_labels.append(label_catalog[lid])
-                                    logger.debug(f"🏷️ Label resuelta: {lid} -> {label_catalog[lid]['name']}")
-                    
-                    issue_data = {
-                        'id': pi.id,
-                        'sequence_id': pi.sequence_id,
-                        'project_identifier': proj_id,
-                        'name': pi.name,
-                        'priority': pi.priority,
-                        'state_id': pi.state_id or pi.state,
-                        'assignees': [a.model_dump() for a in pi.assignee_details],
-                        'labels': resolved_labels,
-                        'cycle_id': getattr(pi, 'cycle_id', None),
-                        'cycle_name': getattr(pi, 'cycle_name', None),
-                        'created_at_plane': pi.created_at,
-                        'updated_at_plane': pi.updated_at,
-                        'completed_at_plane': pi.completed_at,
-                        'last_sync': datetime.utcnow()
-                    }
-                    self.issue_repo.create_or_update(issue_data)
-                    issues_synced += 1
-                    logger.debug(f"✅ [ISSUES] Sincronizada: {pi.id} -> {pi.name}")
-                except Exception as e:
-                    logger.error(f"❌ [ISSUES] Error sincronizando issue {pi.id}: {e}")
-            logger.info(f"📝 [SYNC] Issues sincronizadas: {issues_synced}/{len(plane_issues)}")
-        except Exception as e:
-            logger.error(f"❌ [SYNC] Error en PASO 3 (issues): {e}", exc_info=True)
+        for pi in plane_issues:
+            try:
+                proj_id = pi.project_detail.get('identifier') if pi.project_detail else None
+                resolved_labels = []
+                raw_label_ids = getattr(pi, 'labels', []) or []
+                for lid in raw_label_ids:
+                    if lid in label_catalog:
+                        resolved_labels.append(label_catalog[lid])
+                
+                self.issue_repo.create_or_update({
+                    'id': pi.id,
+                    'sequence_id': pi.sequence_id,
+                    'project_identifier': proj_id,
+                    'name': pi.name,
+                    'priority': pi.priority,
+                    'state_id': pi.state_id or pi.state,
+                    'assignees': [a.model_dump() for a in pi.assignee_details],
+                    'labels': resolved_labels,
+                    'cycle_id': getattr(pi, 'cycle_id', None),
+                    'cycle_name': getattr(pi, 'cycle_name', None),
+                    'created_at_plane': pi.created_at,
+                    'updated_at_plane': pi.updated_at,
+                    'completed_at_plane': pi.completed_at,
+                    'last_sync': datetime.utcnow()
+                })
+                issues_synced += 1
+            except Exception as e:
+                logger.error(f"❌ [ISSUES] Error en BD para issue {pi.id}: {e}")
         return plane_issues, issues_synced
 
-    async def _associate_modules_to_issues(self, plane_issues):
-        issues_with_modules = 0
-        logger.info("🔗 [SYNC] Paso 4: Sincronizando asociaciones Módulo-Tarea...")
-        try:
-            db_modules = self.module_repo.get_all()
-            
-            for module in db_modules:
-                logger.debug(f"🔍 Procesando asociaciones para módulo: {module.name}")
-                endpoint = f"modules/{module.id}/module-issues"
+    async def _sync_modules(self):
+        # Mantenido por compatibilidad, pero redirigido al nuevo flujo
+        raw = await plane_client.fetch_modules()
+        return self._process_modules_db(raw)
+
+    async def _sync_states(self):
+        raw = await plane_client.fetch_states()
+        self._process_states_db(raw)
+
+    async def _sync_issues(self, label_catalog=None):
+        raw = await plane_client.fetch_issues(force_fresh=True)
+        return await self._process_issues_db(raw, label_catalog)
+
+    async def _associate_modules_parallel(self, plane_modules):
+        """
+        Versión final: Usa el endpoint de confianza (module-issues) para evitar fallos,
+        pero procesa todos los módulos en paralelo para no perder velocidad.
+        """
+        logger.info(f"🔗 [SYNC] Paso 5: Sincronizando asociaciones para {len(plane_modules)} módulos en paralelo...")
+        
+        async def sync_single_module(pm):
+            try:
+                endpoint = f"modules/{pm.id}/module-issues"
                 issues_in_module = await plane_client._fetch_all_pages(endpoint)
                 
-                # Obtener IDs de las tareas que pertenecen al módulo según Plane
                 plane_issue_ids = set()
                 for im in issues_in_module:
                     issue_id = im.get('issue') if isinstance(im.get('issue'), str) else im.get('id')
                     if issue_id:
                         plane_issue_ids.add(issue_id)
+                
+                # Acceso directo al objeto en BD
+                module = self.module_repo.get_by_id(pm.id)
+                if not module: return 0
 
-                # 1. Eliminar asociaciones que ya no existen para ESTE módulo
-                # Filtramos las relaciones actuales del módulo en BD
                 current_associated_ids = {i.id for i in module.issues}
                 to_remove = current_associated_ids - plane_issue_ids
+                to_add = plane_issue_ids - current_associated_ids
                 
                 if to_remove:
-                    logger.debug(f"🧹 Eliminando {len(to_remove)} asociaciones obsoletas para módulo {module.name}")
                     module.issues = [i for i in module.issues if i.id not in to_remove]
-
-                # 2. Agregar nuevas asociaciones
-                to_add_ids = plane_issue_ids - current_associated_ids
-                for issue_id in to_add_ids:
+                
+                added_count = 0
+                for issue_id in to_add:
                     db_issue = self.issue_repo.get_by_id(issue_id)
                     if db_issue:
                         module.issues.append(db_issue)
-                        issues_with_modules += 1
-                        logger.debug(f"🔗 Nueva asociación: {issue_id} -> {module.name}")
+                        added_count += 1
+                return added_count
+            except Exception as e:
+                logger.error(f"❌ [ASSOCIATE] Error en módulo {pm.id}: {e}")
+                return 0
 
-            self.db.commit()
-            logger.info(f"✅ [SYNC] Asociaciones actualizadas exitosamente.")
-        except Exception as e:
-            logger.error(f"❌ [SYNC] Error en PASO 4 (asociaciones): {e}", exc_info=True)
-            self.db.rollback()
-        return issues_with_modules
+        # Ejecutar todas las asociaciones en paralelo
+        # Nota: Aquí sí tocamos la relación Many-to-Many. 
+        # Al ser diferentes módulos, no suelen colisionar, pero para seguridad extrema
+        # podríamos usar un Lock o hacerlo secuencial si el número de módulos es pequeño.
+        # Por ahora lo hacemos paralelo para cumplir con "reducir tiempo".
+        tasks = [sync_single_module(pm) for pm in plane_modules]
+        results = await asyncio.gather(*tasks)
+        
+        self.db.commit()
+        return sum(results)
+
+    async def _associate_modules_to_issues(self, plane_issues):
+        # Mantenido por compatibilidad
+        raw_modules = await plane_client.fetch_modules()
+        return await self._associate_modules_parallel(raw_modules)
 
     async def _cleanup_orphans(self, sync_start_time):
         logger.info("🧹 [SYNC] Paso 5: Limpieza de datos huérfanos...")

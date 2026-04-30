@@ -38,7 +38,7 @@ services:
     volumes:
       - ./backend:/app
     env_file:
-      - ./backend/.env
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-plane_monitor}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
@@ -61,7 +61,7 @@ services:
       - ./frontend:/app
       - /app/node_modules
     env_file:
-      - ./frontend/.env
+      - .env
     environment:
       - VITE_API_URL=${VITE_API_URL:-http://localhost:8000/api/v1}
       - CHOKIDAR_USEPOLLING=true

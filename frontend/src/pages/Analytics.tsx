@@ -14,6 +14,11 @@ import toast from 'react-hot-toast';
 import { planeService, PlaneStats, PlaneModule } from '../api/plane';
 import DashboardLayout from '../components/layout/DashboardLayout';
 
+// Global cache for Analytics to avoid "empty state" on re-entry
+let analyticsStatsCache: PlaneStats | null = null;
+let analyticsModulesCache: PlaneModule[] = [];
+let analyticsCompositionCache: any[] = [];
+
 // --- Helpers de Transformación ---
 const processCompositionData = (moduleTasks: any[]) => {
   const states = ['BACKLOG', 'BLOQUEADAS', 'PLANEADO', 'EN EJECUCIÓN', 'EN REVISIÓN', 'CERTIFICADO', 'CANCELADO'];
@@ -45,28 +50,47 @@ const processCompositionData = (moduleTasks: any[]) => {
 };
 
 const AnalyticsPage: React.FC = () => {
-  const [stats, setStats] = useState<PlaneStats | null>(null);
-  const [modules, setModules] = useState<PlaneModule[]>([]);
-  const [compositionData, setCompositionData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<PlaneStats | null>(analyticsStatsCache);
+  const [modules, setModules] = useState<PlaneModule[]>(analyticsModulesCache);
+  const [compositionData, setCompositionData] = useState<any[]>(analyticsCompositionCache);
+  const [loading, setLoading] = useState(!analyticsStatsCache); // Only full-load if no cache
   const [syncing, setSyncing] = useState(false);
 
-  const fetchData = useCallback(async (initial = false) => {
+  const fetchData = useCallback(async (isInitial = false) => {
     try {
-      if (initial) setLoading(true);
-      const [s, m, t] = await Promise.all([
+      if (isInitial && !analyticsStatsCache) setLoading(true);
+      
+      const results = await Promise.allSettled([
         planeService.getStats(),
         planeService.getModules(),
         planeService.getTasksByModule()
       ]);
-      setStats(s);
-      setModules(m);
-      setCompositionData(processCompositionData(t));
+
+      // Process results individually
+      if (results[0].status === 'fulfilled') {
+        const s = results[0].value;
+        setStats(s);
+        analyticsStatsCache = s;
+      }
+
+      if (results[1].status === 'fulfilled') {
+        const m = results[1].value;
+        setModules(m);
+        analyticsModulesCache = m;
+      }
+
+      if (results[2].status === 'fulfilled') {
+        const t = results[2].value;
+        const processed = processCompositionData(t);
+        setCompositionData(processed);
+        analyticsCompositionCache = processed;
+      }
+
     } catch (e) {
-      console.error("Analytics Load Error", e);
-      toast.error("Error al cargar datos analíticos");
+      console.error("Critical Analytics Error", e);
     } finally {
-      if (initial) setLoading(false);
+      setLoading(false);
+      setSyncing(false);
     }
   }, []);
 

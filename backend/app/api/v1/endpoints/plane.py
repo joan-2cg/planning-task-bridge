@@ -210,6 +210,7 @@ async def get_module_issues(
                 "state": state_info["name"],
                 "statusGroup": state_info["group"],
                 "priority": issue.priority,
+                "labels": _serialize_labels(getattr(issue, 'labels', None)),
                 "assignees": [a.get("display_name", "") for a in (issue.assignees or [])],
                 "updatedAt": issue.updated_at_plane.replace(tzinfo=timezone.utc).isoformat() if issue.updated_at_plane else None
             })

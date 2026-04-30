@@ -22,8 +22,11 @@ const ModuleCard: React.FC<ModuleCardProps> = ({ module, index = 0, onClick }) =
         boxShadow: '0 40px 80px -20px rgba(0, 0, 0, 0.2), 0 0 30px rgba(59, 130, 246, 0.1)',
         borderColor: 'rgba(59, 130, 246, 0.5)'
       }}
-      onClick={onClick}
-      className="group relative bg-white rounded-[2rem] border border-slate-100 p-6 cursor-pointer transition-all duration-700 flex flex-col h-full overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.02)] hover:shadow-2xl"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className="group relative bg-white rounded-[2rem] border border-slate-100 p-6 cursor-pointer flex flex-col h-full overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.02)]"
     >
       {/* Premium Gradient Accent */}
       <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-medellin-blue/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />

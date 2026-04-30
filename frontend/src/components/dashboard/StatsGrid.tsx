@@ -21,7 +21,7 @@ const StatsGrid: React.FC<StatsGridProps> = ({ stats, loading }) => {
 
   if (!stats) return null;
 
-  const activeModulesCount = stats.moduleStats.filter(
+  const activeModulesCount = (stats.moduleStats || []).filter(
     m => m.name !== 'General' && m.totalIssues > 0
   ).length;
 
