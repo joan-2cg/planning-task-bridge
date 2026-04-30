@@ -97,7 +97,7 @@ const ModulesPage: React.FC = () => {
                         <div className="flex items-center space-x-3">
                             <div className="w-1.5 lg:w-2 h-6 lg:h-8 bg-medellin-blue rounded-full shadow-[0_0_15px_rgba(59,130,246,0.5)]" />
                             <h1 className="text-2xl lg:text-4xl font-black text-white tracking-tighter uppercase italic leading-tight">
-                                Módulos <span className="text-medellin-blue">de Gestión</span>
+                                Módulos de Gestión
                             </h1>
                         </div>
                         <p className="text-white/40 text-[9px] lg:text-xs font-bold uppercase tracking-[0.15em] ml-5 lg:ml-6">
@@ -160,7 +160,7 @@ const ModulesPage: React.FC = () => {
 
                 {/* Content - Robust Navigation with Dynamic Keys */}
                 <div className="min-h-[60vh] relative">
-                    <AnimatePresence mode="wait" initial={false}>
+                    <AnimatePresence mode="popLayout">
                         {loading ? (
                             <motion.div 
                                 key="loading-state"
@@ -170,9 +170,9 @@ const ModulesPage: React.FC = () => {
                                 <Loader2 size={32} className="animate-spin text-medellin-blue mb-4" />
                                 <p className="text-white/20 text-[10px] font-black uppercase tracking-widest">Iniciando arquitectura...</p>
                             </motion.div>
-                        ) : viewMode === 'grid' ? (
+                        ) : (viewMode === 'grid' || (viewMode === 'kanban' && !selectedModule)) ? (
                             <motion.div
-                                key={`grid-view-${modules.length}`}
+                                key="main-module-grid"
                                 initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }}
                                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
                                 className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 lg:gap-8"

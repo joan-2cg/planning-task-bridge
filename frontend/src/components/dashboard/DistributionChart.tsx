@@ -101,7 +101,9 @@ const DistributionChart: React.FC<DistributionChartProps> = ({ data, title, load
               <div className="h-2 w-full bg-slate-50 rounded-full overflow-hidden border border-slate-100/50">
                 <motion.div
                   initial={{ width: 0 }}
-                  style={{ width: `${percentage}%`, backgroundColor: STATE_COLORS[item.key] || '#cbd5e1' }}
+                  animate={{ width: `${percentage}%` }}
+                  transition={{ duration: 1, ease: "easeOut", delay: 0.2 + (idx * 0.1) }}
+                  style={{ backgroundColor: STATE_COLORS[item.key] || '#cbd5e1' }}
                   className="h-full rounded-full shadow-sm relative group-hover:brightness-110 transition-all"
                 >
                   <div className="absolute inset-0 bg-gradient-to-r from-white/10 to-transparent"></div>
