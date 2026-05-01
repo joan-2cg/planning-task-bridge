@@ -35,11 +35,30 @@ El sistema utiliza un **único archivo `.env`** en la raíz. Este archivo es obl
    ```bash
    cp .env.example .env
    ```
-2. Edita el archivo `.env` e ingresa tus credenciales:
-   - **PLANE_API_KEY**: Tu token de Plane.
-   - **PLANE_WORKSPACE_SLUG**: El slug de tu espacio de trabajo.
-   - **PLANE_PROJECT_ID**: El UUID de tu proyecto.
-   - **SECRET_KEY**: Una clave segura para sesiones.
+2. Edita el archivo `.env` e ingresa tus credenciales. Aquí tienes el desglose de lo que significa cada una:
+
+### 🔑 Detalle de Variables
+
+#### 🏢 Integración con Plane API
+*   **PLANE_BASE_URL**: URL de tu instancia de Plane (Ej: `https://app.plane.so`).
+*   **PLANE_API_KEY**: Tu token de acceso (User Settings -> API Keys).
+*   **PLANE_WORKSPACE_SLUG**: Nombre corto de tu espacio de trabajo en la URL.
+*   **PLANE_PROJECT_ID**: El UUID de tu proyecto en Plane.
+
+#### 🗄️ Base de Datos (PostgreSQL)
+*   **POSTGRES_SERVER**: `db` para Docker, `localhost` para ejecución local.
+*   **POSTGRES_USER / POSTGRES_PASSWORD**: Credenciales de acceso a la DB.
+*   **POSTGRES_DB**: Nombre de la base de datos (Ej: `plane_monitor`).
+
+#### ⚡ Caché y Rendimiento (Redis)
+*   **REDIS_URL**: Dirección del servidor Redis. 
+    *   Docker: `redis://redis:6379/0`
+    *   Local: `redis://localhost:6379/0`
+
+#### 🛡️ Seguridad y Frontend
+*   **SECRET_KEY**: Cadena aleatoria para firmar tokens de sesión.
+*   **VITE_API_URL**: URL donde el Frontend buscará al Backend (Ej: `http://localhost:8000/api/v1`).
+*   **ACCESS_TOKEN_EXPIRE_MINUTES**: Tiempo de vida de la sesión (Ej: `10080` para 7 días).
 
 ---
 
