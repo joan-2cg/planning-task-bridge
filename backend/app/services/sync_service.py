@@ -84,6 +84,13 @@ class SyncService:
             "Marca de tiempo de la última sincronización exitosa",
         )
 
+        # Generar snapshot de logros tras cada sync exitoso
+        try:
+            from app.services.achievements_service import AchievementsService
+            await AchievementsService(self.db).generate_snapshot()
+        except Exception as e:
+            logger.warning(f"⚠️ [SYNC] No se pudo generar snapshot de logros: {e}")
+
         logger.info(f"✅ [SYNC] Completada: {sync_result}")
         return sync_result
 

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from sqlalchemy.orm import Session
+from google.cloud.firestore import Client
 from app.services.plane_service import PlaneService
 from app.services.sync_service import SyncService
 from app.repositories.plane import ProjectModuleRepository, ProjectStateRepository, ProjectIssueRepository, SystemConfigRepository
@@ -51,15 +51,12 @@ def _serialize_labels(labels_data):
     return serialized
 
 async def run_sync_in_background():
-    """Ejecuta sincronización en segundo plano con sesión propia."""
-    from app.db.session import SessionLocal
+    """Ejecuta sincronización en segundo plano usando el cliente Firestore singleton."""
+    from app.db.firestore import get_firestore
     from app.services.sync_service import SyncService
-    db = SessionLocal()
-    try:
-        sync_service = SyncService(db)
-        await sync_service.sync_project_data()
-    finally:
-        db.close()
+    db = get_firestore()
+    sync_service = SyncService(db)
+    await sync_service.sync_project_data()
 
 @router.get("/stats")
 async def get_stats(
@@ -796,11 +793,53 @@ async def test_plane_connection(
 ):
     """Prueba la conexión con Plane usando la configuración actual"""
     try:
-        plane_service = PlaneService(db)
-        # El servicio debería cargar la config de BD si existe
         success = await plane_service.test_connection()
         return {"status": "success", "connected": success}
     except Exception as e:
         return {"status": "error", "connected": False, "message": str(e)}
+
+
+# ─────────────────────────────────────────────────────────────────
+# FASE 2 — Achievement Tracker
+# ─────────────────────────────────────────────────────────────────
+
+@router.get("/achievements")
+async def get_achievements(
+    regenerate: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """
+    Retorna el resumen de logros del proyecto en 3 horizontes temporales
+    junto con la narrativa generada por Claude API.
+
+    - short_term  → logros del ciclo actual
+    - medium_term → tendencia y proyección (últimos 5 snapshots)
+    - long_term   → avance histórico global
+    - narrative   → texto en español generado por Claude Haiku
+    """
+    try:
+        from app.services.achievements_service import AchievementsService
+        service = AchievementsService(db)
+        summary = await service.get_summary(regenerate_narrative=regenerate)
+        return {"status": "success", "data": summary}
+    except Exception as e:
+        logger.error(f"Error en GET /achievements: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/achievements/snapshot")
+async def force_snapshot(
+    current_user: User = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """Fuerza la generación de un snapshot de logros de forma manual."""
+    try:
+        from app.services.achievements_service import AchievementsService
+        snapshot = await AchievementsService(db).generate_snapshot()
+        return {"status": "success", "data": snapshot}
+    except Exception as e:
+        logger.error(f"Error en POST /achievements/snapshot: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
 
 

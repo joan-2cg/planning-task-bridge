@@ -228,3 +228,47 @@ class UserRepository:
     def create_or_update(self, user: User) -> User:
         self.col.document(user.id).set(user.to_firestore(), merge=True)
         return user
+
+
+# ─────────────────────────────────────────────
+# AchievementsLog
+# ─────────────────────────────────────────────
+COL_ACHIEVEMENTS = "achievements_log"
+
+class AchievementsLogRepository:
+    def __init__(self, db: Client):
+        self.db = db
+        self.col = db.collection(COL_ACHIEVEMENTS)
+
+    def save_snapshot(self, snapshot: dict) -> str:
+        """Guarda un snapshot de logros. Usa el timestamp como ID de documento."""
+        doc_id = snapshot.get("timestamp", datetime.utcnow().isoformat()).replace(":", "-")
+        self.col.document(doc_id).set(snapshot)
+        return doc_id
+
+    def get_latest(self, limit: int = 10) -> List[dict]:
+        """Retorna los últimos N snapshots ordenados por timestamp descendente."""
+        docs = (
+            self.col
+            .order_by("timestamp", direction="DESCENDING")
+            .limit(limit)
+            .stream()
+        )
+        return [{"id": d.id, **d.to_dict()} for d in docs]
+
+    def get_all(self) -> List[dict]:
+        docs = self.col.order_by("timestamp", direction="ASCENDING").stream()
+        return [{"id": d.id, **d.to_dict()} for d in docs]
+
+    def save_narrative(self, narrative: dict):
+        """Guarda la narrativa generada para reutilizarla sin re-llamar Claude."""
+        self.db.collection("config").document("LAST_NARRATIVE").set({
+            "value": narrative,
+            "updated_at": datetime.utcnow().isoformat(),
+        })
+
+    def get_cached_narrative(self) -> Optional[dict]:
+        doc = self.db.collection("config").document("LAST_NARRATIVE").get()
+        if doc.exists:
+            return doc.to_dict().get("value")
+        return None

@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     FIREBASE_SERVICE_ACCOUNT: str = "firebase-service-account.json"
     FIREBASE_PROJECT_ID: str = "gjd-monitor-v2-0"
 
+    # Claude API (para narrativa de logros)
+    ANTHROPIC_API_KEY: str = ""
+
     # Plane API
     PLANE_BASE_URL: str = ""
     PLANE_API_KEY: str = ""

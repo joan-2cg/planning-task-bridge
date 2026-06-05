@@ -8,6 +8,7 @@ from app.repositories.firestore_repo import (
     ProjectRepository,
     SystemConfigRepository,
     UserRepository,
+    AchievementsLogRepository,
 )
 
 __all__ = [
@@ -19,4 +20,5 @@ __all__ = [
     "ProjectRepository",
     "SystemConfigRepository",
     "UserRepository",
+    "AchievementsLogRepository",
 ]

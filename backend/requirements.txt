@@ -11,6 +11,7 @@ python-dotenv==1.2.2
 httpx==0.28.1
 firebase-admin==6.8.0
 google-cloud-firestore==2.20.2
+anthropic>=0.40.0
 idna==3.11
 packaging==26.0
 pyasn1==0.6.3
