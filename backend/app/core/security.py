@@ -1,21 +1,16 @@
-from passlib.context import CryptContext
+import bcrypt as _bcrypt
 from datetime import datetime, timedelta
 from typing import Optional
 from jose import jwt
 from app.core.config import settings
 
-# Contexto de passlib para hashing de contraseñas (Estándar y Seguro)
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
 ALGORITHM = "HS256"
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verifica una contraseña plana contra su hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    return _bcrypt.checkpw(plain_password.encode(), hashed_password.encode())
 
 def get_password_hash(password: str) -> str:
-    """Genera un hash bcrypt de la contraseña."""
-    return pwd_context.hash(password)
+    return _bcrypt.hashpw(password.encode(), _bcrypt.gensalt()).decode()
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Crea un token JWT con expiración."""
