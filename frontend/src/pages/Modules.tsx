@@ -11,6 +11,7 @@ import ModuleKanban from '../components/dashboard/ModuleKanban';
 import ModuleAccordion from '../components/dashboard/ModuleAccordion';
 import FilteredTaskCard from '../components/dashboard/FilteredTaskCard';
 import TagFilter from '../components/dashboard/TagFilter';
+import LabelAchievements from '../components/dashboard/LabelAchievements';
 import { LabelItem } from '../api/plane';
 
 // Global cache to persist data across component remounts (avoids blue loading screen)
@@ -247,13 +248,20 @@ const ModulesPage: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Tags Filter Section - Extracted for SOLID compliance */}
+                {/* Logros por etiqueta + Filtro — solo en vista grid */}
                 {!loading && viewMode === 'grid' && (
-                    <TagFilter 
-                        availableLabels={availableLabels}
-                        selectedLabel={selectedLabel}
-                        onSelectLabel={setSelectedLabel}
-                    />
+                    <div className="space-y-4">
+                        <LabelAchievements
+                            availableLabels={availableLabels}
+                            selectedLabel={selectedLabel}
+                            onSelectLabel={setSelectedLabel}
+                        />
+                        <TagFilter
+                            availableLabels={availableLabels}
+                            selectedLabel={selectedLabel}
+                            onSelectLabel={setSelectedLabel}
+                        />
+                    </div>
                 )}
 
                 {/* Content - Deterministic Navigation with Persistent Cache */}
@@ -270,20 +278,28 @@ const ModulesPage: React.FC = () => {
                             key={`filtered-${selectedLabel}`}
                             initial={{ opacity: 0, y: 20 }}
                             animate={{ opacity: 1, y: 0 }}
-                            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 lg:gap-8 relative z-10"
+                            className="space-y-6 relative z-10"
                         >
-                            {tasksByModule.flatMap(mod => 
-                                mod.tasks
-                                    .filter(task => task.labels.some(l => l.name === selectedLabel))
-                                    .map(task => ({ ...task, moduleName: mod.name }))
-                            ).map((taskWithMod, idx) => (
-                                <FilteredTaskCard 
-                                    key={taskWithMod.id}
-                                    task={taskWithMod}
-                                    moduleName={taskWithMod.moduleName}
-                                    index={idx}
-                                />
-                            ))}
+                            {/* Logro detallado de la etiqueta seleccionada */}
+                            <LabelAchievements
+                                availableLabels={availableLabels}
+                                selectedLabel={selectedLabel}
+                                onSelectLabel={setSelectedLabel}
+                            />
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 lg:gap-8">
+                                {tasksByModule.flatMap(mod =>
+                                    mod.tasks
+                                        .filter(task => task.labels.some(l => l.name === selectedLabel))
+                                        .map(task => ({ ...task, moduleName: mod.name }))
+                                ).map((taskWithMod, idx) => (
+                                    <FilteredTaskCard
+                                        key={taskWithMod.id}
+                                        task={taskWithMod}
+                                        moduleName={taskWithMod.moduleName}
+                                        index={idx}
+                                    />
+                                ))}
+                            </div>
                         </motion.div>
                     ) : viewMode === 'grid' ? (
                         <motion.div
