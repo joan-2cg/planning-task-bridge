@@ -11,12 +11,12 @@ class Token(BaseModel):
     token_type: str
 
 class TokenData(BaseModel):
-    user_id: Optional[int] = None
+    user_id: Optional[str] = None
     email: Optional[str] = None
     role: Optional[str] = None
 
 class UserPublic(BaseModel):
-    id: int
+    id: str
     email: EmailStr
     full_name: Optional[str] = None
     role: UserRole
