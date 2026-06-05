@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, Component } from 'react';
 import { motion } from 'framer-motion';
 import { RefreshCw, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,6 +9,15 @@ import StatsGrid from '../components/dashboard/StatsGrid';
 import ActivityTable from '../components/dashboard/ActivityTable';
 import DistributionChart from '../components/dashboard/DistributionChart';
 import AchievementsPanel from '../components/dashboard/AchievementsPanel';
+
+class ErrorBoundary extends Component<{children: React.ReactNode}, {hasError: boolean}> {
+  constructor(props: any) { super(props); this.state = { hasError: false }; }
+  static getDerivedStateFromError() { return { hasError: true }; }
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
 
 // Global cache for Dashboard to ensure immediate UI feedback
 let dashboardStatsCache: PlaneStats | null = null;
@@ -187,7 +196,9 @@ const DashboardPage: React.FC = () => {
                 {/* Logros Inteligentes */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                     <div className="lg:col-span-12">
-                        <AchievementsPanel onSyncCompleted={() => fetchData(false)} />
+                        <ErrorBoundary>
+                            <AchievementsPanel onSyncCompleted={() => fetchData(false)} />
+                        </ErrorBoundary>
                     </div>
                 </div>
             </div>

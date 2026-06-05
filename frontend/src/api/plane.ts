@@ -313,12 +313,13 @@ export const planeService = {
     return response.data;
   },
 
-  getAchievements: async (regenerate = false) => {
+  getAchievements: async (regenerate = false): Promise<AchievementsSummary | null> => {
     const url = regenerate ? 'plane/achievements?regenerate=true' : 'plane/achievements';
-    const response = await api.get<{ status: string; data: AchievementsSummary }>(url, {
-      timeout: 30000,
-    });
-    return response.data.data;
+    const response = await api.get<{ status: string; data: any }>(url, { timeout: 30000 });
+    const data = response.data.data;
+    // Sin snapshots aún — el backend devuelve {message: "..."} en lugar del summary
+    if (!data || 'message' in data || !data.short_term) return null;
+    return data as AchievementsSummary;
   },
 
   forceAchievementsSnapshot: async () => {
