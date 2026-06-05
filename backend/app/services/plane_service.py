@@ -1,12 +1,12 @@
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
-from sqlalchemy.orm import Session
+from google.cloud.firestore import Client
 from app.services.plane_client import plane_client
 from app.repositories.plane import ProjectIssueRepository, ProjectStateRepository, ProjectModuleRepository, SystemConfigRepository
 from app.schemas.plane import PlaneProjectStats, ModuleStat
 
 class PlaneService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Client):
         self.issue_repo = ProjectIssueRepository(db)
         self.state_repo = ProjectStateRepository(db)
         self.module_repo = ProjectModuleRepository(db)
@@ -68,19 +68,20 @@ class PlaneService:
             )
 
         state_map = {s.id: s for s in states}
-        
+        module_id_to_name = {m.id: m.name for m in modules}
+
         # Transformación de datos de BD a formato esperado por el motor de analíticas (Puro)
         mapped_issues = []
         for issue in issues:
             state = state_map.get(issue.state_id)
             state_name = state.name if state else "Unknown"
             state_group = state.group if state else ""
-            
+
             # Lógica de negocio para "Completado"
             is_completed = state_group == 'completed' or state_name.upper() in ['CERTIFIED', 'CERTIFICADO', 'DONE']
-            
-            # Obtener nombres de módulos desde la relación
-            mod_names = [m.name for m in (issue.modules_rel or [])]
+
+            # Obtener nombres de módulos desde module_ids (Firestore)
+            mod_names = [module_id_to_name[mid] for mid in (issue.module_ids or []) if mid in module_id_to_name]
             
             mapped_issues.append({
                 "state_name": state_name,
@@ -291,8 +292,8 @@ class PlaneService:
             
             # Obtener módulos del issue (con fallback a "General")
             issue_modules = []
-            if hasattr(issue, 'modules_rel') and issue.modules_rel:
-                issue_modules = [m.name for m in issue.modules_rel]
+            if issue.module_ids:
+                issue_modules = [mid for mid in issue.module_ids]  # IDs; caller should resolve if needed
             elif isinstance(getattr(issue, 'modules', None), list) and issue.modules:
                 issue_modules = issue.modules
             
