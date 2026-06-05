@@ -2,7 +2,7 @@ import React, { createContext, useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 
 interface User {
-  id: number;
+  id: string;
   email: string;
   full_name: string;
   role: string;
