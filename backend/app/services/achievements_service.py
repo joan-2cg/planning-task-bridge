@@ -206,12 +206,16 @@ class AchievementsService:
             return _default_narrative(short, medium, long)
 
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=settings.GEMINI_API_KEY)
-            model = genai.GenerativeModel("gemini-2.0-flash")
+            import certifi, os as _os
+            _os.environ['SSL_CERT_FILE'] = certifi.where()  # corrige SSL_CERT_FILE inválido del sistema
+            from google import genai
+            client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
             prompt = _build_prompt(short, medium, long)
-            response = model.generate_content(prompt)
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt,
+            )
             raw_text = response.text.strip()
             return _parse_narrative_response(raw_text, short, medium, long)
 

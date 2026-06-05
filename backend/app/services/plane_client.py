@@ -1,7 +1,4 @@
 import httpx
-import json
-import redis
-import os
 import logging
 from typing import List, Optional, Any, Dict
 from app.core.config import settings
@@ -17,47 +14,18 @@ class PlaneClient:
             "x-api-key": settings.PLANE_API_KEY,
             "Content-Type": "application/json"
         }
-        
         base = settings.PLANE_BASE_URL.rstrip('/')
         if '/api/v1' in base: base = base.split('/api/v1')[0]
         self.base_url = base
 
-        # REDIS CLIENT
-        try:
-            self.redis = redis.from_url(settings.REDIS_URL, decode_responses=True)
-            logger.info(f"🚀 [REDIS] Connected to: {settings.REDIS_URL}")
-        except Exception as e:
-            logger.error(f"❌ [REDIS] Error connecting: {e}")
-            self.redis = None
-
     def _get_cache(self, key: str) -> Optional[Any]:
-        if not self.redis: return None
-        try:
-            data = self.redis.get(key)
-            if data:
-                logger.info(f"⚡ [CACHE HIT] Key: {key}")
-                return json.loads(data)
-        except Exception as e:
-            logger.warning(f"⚠️ [CACHE] Error reading {key}: {e}")
         return None
 
     def _set_cache(self, key: str, value: Any, expire: int = 300):
-        if not self.redis: return
-        try:
-            self.redis.setex(key, expire, json.dumps(value))
-            logger.info(f"💾 [CACHE SET] Key: {key}, Expire: {expire}s")
-        except Exception as e:
-            logger.warning(f"⚠️ [CACHE] Error writing {key}: {e}")
+        pass
 
     def clear_cache(self, pattern: str = "plane:*"):
-        if not self.redis: return
-        try:
-            keys = self.redis.keys(pattern)
-            if keys:
-                self.redis.delete(*keys)
-                logger.info(f"🧹 [CACHE CLEAR] Pattern: {pattern}, Keys deleted: {len(keys)}")
-        except Exception as e:
-            logger.error(f"❌ [CACHE] Error clearing pattern {pattern}: {e}")
+        pass
 
     async def _fetch_all_pages(self, endpoint: str) -> List[Dict]:
         """
