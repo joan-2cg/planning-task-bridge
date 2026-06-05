@@ -8,6 +8,7 @@ import DashboardLayout from '../components/layout/DashboardLayout';
 import StatsGrid from '../components/dashboard/StatsGrid';
 import ActivityTable from '../components/dashboard/ActivityTable';
 import DistributionChart from '../components/dashboard/DistributionChart';
+import AchievementsPanel from '../components/dashboard/AchievementsPanel';
 
 // Global cache for Dashboard to ensure immediate UI feedback
 let dashboardStatsCache: PlaneStats | null = null;
@@ -180,6 +181,13 @@ const DashboardPage: React.FC = () => {
                             onShowFullAudit={handleShowFullAudit}
                             isLoadingFull={fetchingAudit}
                         />
+                    </div>
+                </div>
+
+                {/* Logros Inteligentes */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                    <div className="lg:col-span-12">
+                        <AchievementsPanel onSyncCompleted={() => fetchData(false)} />
                     </div>
                 </div>
             </div>

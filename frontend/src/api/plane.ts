@@ -171,6 +171,55 @@ export interface TasksFilteredResponse extends TasksByModuleResponse {
   };
 }
 
+// --- ACHIEVEMENT TRACKER TYPES ---
+
+export interface LabelProgress {
+  completed: number;
+  total: number;
+  progress: number;
+}
+
+export interface AchievementsShortTerm {
+  cycle_name: string;
+  total_completed: number;
+  total_issues: number;
+  overall_progress: number;
+  velocity: number;
+  by_label: Record<string, LabelProgress>;
+  top_labels: Array<{ label: string } & LabelProgress>;
+}
+
+export interface AchievementsMediumTerm {
+  avg_velocity: number;
+  trend: 'ascendente' | 'descendente' | 'estable';
+  cycles_to_completion: number | null;
+  snapshots_analyzed: number;
+  by_label: Record<string, number>;
+}
+
+export interface AchievementsLongTerm {
+  total_snapshots: number;
+  overall_progress: number;
+  most_advanced_label: string | null;
+  needs_attention_label: string | null;
+  by_label: Record<string, LabelProgress>;
+  history_velocity: { max: number; min: number; average: number; total_cycles: number };
+}
+
+export interface AchievementsNarrative {
+  short_term: string;
+  medium_term: string;
+  long_term: string;
+}
+
+export interface AchievementsSummary {
+  short_term: AchievementsShortTerm;
+  medium_term: AchievementsMediumTerm;
+  long_term: AchievementsLongTerm;
+  narrative: AchievementsNarrative;
+  last_snapshot: string;
+}
+
 // --- API SERVICE ---
 
 export const planeService = {
@@ -262,5 +311,18 @@ export const planeService = {
   testConnection: async () => {
     const response = await api.get<{ status: string; connected: boolean; message?: string }>('plane/config/test-connection');
     return response.data;
-  }
+  },
+
+  getAchievements: async (regenerate = false) => {
+    const url = regenerate ? 'plane/achievements?regenerate=true' : 'plane/achievements';
+    const response = await api.get<{ status: string; data: AchievementsSummary }>(url, {
+      timeout: 30000,
+    });
+    return response.data.data;
+  },
+
+  forceAchievementsSnapshot: async () => {
+    const response = await api.post<{ status: string; data: any }>('plane/achievements/snapshot');
+    return response.data;
+  },
 };

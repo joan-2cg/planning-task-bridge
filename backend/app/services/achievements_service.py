@@ -198,30 +198,25 @@ class AchievementsService:
     # HU-2.3  Generar narrativa con Claude API
     # ─────────────────────────────────────────────────────────────
     async def _build_narrative(self, short: dict, medium: dict, long: dict) -> dict:
-        """Llama a Claude Haiku para generar 3 párrafos narrativos en español."""
+        """Llama a Gemini Flash para generar 3 párrafos narrativos en español."""
         from app.core.config import settings
 
-        if not settings.ANTHROPIC_API_KEY:
-            logger.warning("⚠️ ANTHROPIC_API_KEY no configurada. Usando narrativa por defecto.")
+        if not settings.GEMINI_API_KEY:
+            logger.warning("⚠️ GEMINI_API_KEY no configurada. Usando narrativa por defecto.")
             return _default_narrative(short, medium, long)
 
         try:
-            import anthropic
-            client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+            import google.generativeai as genai
+            genai.configure(api_key=settings.GEMINI_API_KEY)
+            model = genai.GenerativeModel("gemini-2.0-flash")
 
             prompt = _build_prompt(short, medium, long)
-
-            message = client.messages.create(
-                model="claude-haiku-4-5-20251001",
-                max_tokens=800,
-                messages=[{"role": "user", "content": prompt}],
-            )
-
-            raw_text = message.content[0].text.strip()
+            response = model.generate_content(prompt)
+            raw_text = response.text.strip()
             return _parse_narrative_response(raw_text, short, medium, long)
 
         except Exception as e:
-            logger.error(f"❌ [ACHIEVEMENTS] Error generando narrativa con Claude: {e}")
+            logger.error(f"❌ [ACHIEVEMENTS] Error generando narrativa con Gemini: {e}")
             return _default_narrative(short, medium, long)
 
 
