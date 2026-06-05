@@ -1,100 +1,144 @@
-from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, JSON, Float, Table, func
-from sqlalchemy.orm import relationship
-from app.db.session import Base
-
-# Many-to-Many Association Table for Issues and Modules
-issue_module_association = Table(
-    'issue_module_association',
-    Base.metadata,
-    Column('issue_id', String, ForeignKey('project_issues.id', ondelete='CASCADE'), primary_key=True),
-    Column('module_id', String, ForeignKey('project_modules.id', ondelete='CASCADE'), primary_key=True)
-)
-
-class ProjectWorkspace(Base):
-    __tablename__ = "project_workspaces"
-    id = Column(String, primary_key=True, index=True)
-    workspace_id_plane = Column(String, unique=True, index=True)
-    workspace_name = Column(String, nullable=False)
-
-class Project(Base):
-    __tablename__ = "projects"
-    id = Column(String, primary_key=True, index=True)
-    project_id_plane = Column(String, unique=True, index=True)
-    project_name = Column(String, nullable=False)
-    project_identifier = Column(String, nullable=True)
-    project_description = Column(String, nullable=True)
-
-class ProjectState(Base):
-    __tablename__ = "project_states"
-    id = Column(String, primary_key=True, index=True) # ID de Plane
-    name = Column(String, nullable=False)
-    group = Column(String, nullable=False) # backlog, started, completed, etc.
-    color = Column(String, nullable=True)
-    issues = relationship("ProjectIssue", back_populates="state")
-
-class ProjectModule(Base):
-    __tablename__ = "project_modules"
-    id = Column(String, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    description = Column(String, nullable=True)
-    status = Column(String, nullable=True)
-    color = Column(String, nullable=True)
-    sync_date = Column(DateTime, server_default=func.now())
-    
-    issues = relationship(
-        "ProjectIssue",
-        secondary=issue_module_association,
-        back_populates="modules_rel"
-    )
-
-class ProjectCycle(Base):
-    __tablename__ = "project_cycles"
-    id = Column(String, primary_key=True, index=True)
-    cycle_id_plane = Column(String, unique=True, index=True)
-    cycle_name = Column(String, nullable=False)
-    start_date = Column(DateTime, nullable=True)
-    end_date = Column(DateTime, nullable=True)
-    issues = relationship("ProjectIssue", back_populates="cycle")
-
-class ProjectIssue(Base):
-    __tablename__ = "project_issues"
-
-    id = Column(String, primary_key=True, index=True) # ID de Plane
-    sequence_id = Column(Integer, index=True)
-    project_identifier = Column(String, nullable=True) # H2026, etc
-    name = Column(String, nullable=False)
-    priority = Column(String, nullable=True)
-    state_id = Column(String, ForeignKey("project_states.id"))
-    parent_id = Column(String, nullable=True, index=True)
-    
-    assignees = Column(JSON, nullable=True)
-    labels = Column(JSON, nullable=True)
-    
-    start_date = Column(DateTime, nullable=True)
-    due_date = Column(DateTime, nullable=True)
-    
-    cycle_id = Column(String, ForeignKey("project_cycles.id"), nullable=True)
-    cycle_name = Column(String, nullable=True)
-    modules = Column(JSON, nullable=True)
-    
-    created_at_plane = Column(DateTime)
-    updated_at_plane = Column(DateTime)
-    completed_at_plane = Column(DateTime, nullable=True)
-    last_sync = Column(DateTime, server_default=func.now(), onupdate=func.now())
-
-    state = relationship("ProjectState", back_populates="issues")
-    cycle = relationship("ProjectCycle", back_populates="issues")
-    modules_rel = relationship(
-        "ProjectModule",
-        secondary=issue_module_association,
-        back_populates="issues"
-    )
-
-class SystemConfig(Base):
-    __tablename__ = "system_configs"
-    key = Column(String, primary_key=True, index=True)
-    value = Column(String, nullable=False)
-    description = Column(String, nullable=True)
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+from typing import Optional, List, Any
+from datetime import datetime
+from pydantic import BaseModel, Field
 
 
+class ProjectWorkspace(BaseModel):
+    id: str
+    workspace_id_plane: str
+    workspace_name: str
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "ProjectWorkspace":
+        return cls(id=doc_id, **{k: v for k, v in data.items() if k != "id"})
+
+    def to_firestore(self) -> dict:
+        return self.model_dump(exclude={"id"})
+
+
+class Project(BaseModel):
+    id: str
+    project_id_plane: str
+    project_name: str
+    project_identifier: Optional[str] = None
+    project_description: Optional[str] = None
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "Project":
+        return cls(id=doc_id, **{k: v for k, v in data.items() if k != "id"})
+
+    def to_firestore(self) -> dict:
+        return self.model_dump(exclude={"id"})
+
+
+class ProjectState(BaseModel):
+    id: str
+    name: str
+    group: str
+    color: Optional[str] = None
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "ProjectState":
+        return cls(id=doc_id, **{k: v for k, v in data.items() if k != "id"})
+
+    def to_firestore(self) -> dict:
+        return self.model_dump(exclude={"id"})
+
+
+class ProjectModule(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = None
+    status: Optional[str] = None
+    color: Optional[str] = None
+    sync_date: Optional[datetime] = None
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "ProjectModule":
+        return cls(id=doc_id, **{k: v for k, v in data.items() if k != "id"})
+
+    def to_firestore(self) -> dict:
+        d = self.model_dump(exclude={"id"})
+        if d.get("sync_date") and isinstance(d["sync_date"], datetime):
+            d["sync_date"] = d["sync_date"].isoformat()
+        return d
+
+
+class ProjectCycle(BaseModel):
+    id: str
+    cycle_id_plane: str
+    cycle_name: str
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "ProjectCycle":
+        return cls(id=doc_id, **{k: v for k, v in data.items() if k != "id"})
+
+    def to_firestore(self) -> dict:
+        d = self.model_dump(exclude={"id"})
+        for field in ("start_date", "end_date"):
+            if d.get(field) and isinstance(d[field], datetime):
+                d[field] = d[field].isoformat()
+        return d
+
+
+class ProjectIssue(BaseModel):
+    id: str
+    sequence_id: Optional[int] = None
+    project_identifier: Optional[str] = None
+    name: str
+    priority: Optional[str] = None
+    state_id: Optional[str] = None
+    parent_id: Optional[str] = None
+    assignees: Optional[List[Any]] = None
+    labels: Optional[List[Any]] = None
+    start_date: Optional[datetime] = None
+    due_date: Optional[datetime] = None
+    cycle_id: Optional[str] = None
+    cycle_name: Optional[str] = None
+    # Reemplaza la tabla de asociacion issue_module — array de IDs de módulo
+    module_ids: List[str] = Field(default_factory=list)
+    created_at_plane: Optional[datetime] = None
+    updated_at_plane: Optional[datetime] = None
+    completed_at_plane: Optional[datetime] = None
+    last_sync: Optional[datetime] = None
+
+    # Propiedades de compatibilidad con el código de endpoints existente
+    @property
+    def state(self):
+        return self.state_id
+
+    @property
+    def modules_rel(self):
+        return self.module_ids
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "ProjectIssue":
+        return cls(id=doc_id, **{k: v for k, v in data.items() if k != "id"})
+
+    def to_firestore(self) -> dict:
+        d = self.model_dump(exclude={"id"})
+        for field in ("start_date", "due_date", "created_at_plane", "updated_at_plane",
+                      "completed_at_plane", "last_sync"):
+            if d.get(field) and isinstance(d[field], datetime):
+                d[field] = d[field].isoformat()
+        return d
+
+
+class SystemConfig(BaseModel):
+    key: str
+    value: str
+    description: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+    @classmethod
+    def from_firestore(cls, doc_id: str, data: dict) -> "SystemConfig":
+        return cls(key=doc_id, **{k: v for k, v in data.items() if k not in ("key",)})
+
+    def to_firestore(self) -> dict:
+        return {
+            "value": self.value,
+            "description": self.description,
+            "updated_at": datetime.utcnow().isoformat(),
+        }

@@ -1,0 +1,21 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "issues",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "module_ids", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "updated_at_plane", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "issues",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "state_id", "order": "ASCENDING" },
+        { "fieldPath": "updated_at_plane", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

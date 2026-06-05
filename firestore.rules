@@ -1,0 +1,98 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+//   - email: string (required)
+//   - hashed_password: string (required, internal — never readable by client)
+//   - full_name: string (optional)
+//   - role: string ('admin' | 'lider' | 'viewer')
+//   - is_active: bool
+//
+// Collection: issues
+//   - name: string (required)
+//   - state_id: string
+//   - priority: string
+//   - module_ids: list<string>
+//   - labels: list<map>
+//   - assignees: list<map>
+//   - last_sync: string (ISO datetime)
+//   - updated_at_plane: string
+//
+// Collection: modules / states / cycles / workspaces / projects / config
+//   - Written only by backend service account
+//   - Read by authenticated users
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper functions ──────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // El backend usa Service Account — tiene acceso total vía Admin SDK
+    // El frontend autentica con JWT propio (no Firebase Auth)
+    // Por eso: todas las colecciones de datos son de solo lectura para el cliente
+    // y escritura restringida al backend (Admin SDK bypasses estas reglas).
+
+    // ── Colecciones de datos operacionales (solo lectura cliente) ──
+    match /issues/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false; // Solo el backend (Admin SDK) escribe
+    }
+
+    match /modules/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /states/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /cycles/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /workspaces/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /projects/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /config/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // ── Usuarios: completamente restringidos al backend ────────
+    // La autenticación es JWT propio, no Firebase Auth.
+    // El frontend nunca debe leer ni escribir esta colección.
+    match /users/{docId} {
+      allow read: if false;
+      allow write: if false;
+    }
+
+    // ── Logros (Phase 2) ───────────────────────────────────────
+    match /achievements_log/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // ── Deny all por defecto ───────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -10,8 +10,9 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
 lib64/
+# lib/ — solo aplica a Python, no al frontend
+backend/lib/
 parts/
 sdist/
 var/
@@ -62,6 +63,12 @@ backend/app.db
 *.sqlite3
 backend/plane.db
 backend/app.db
+
+# Firebase — credenciales privadas (NUNCA subir al repo)
+backend/firebase-service-account.json
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
 
 # Temp / Logs
 *.log
