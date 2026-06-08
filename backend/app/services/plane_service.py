@@ -12,6 +12,20 @@ class PlaneService:
         self.module_repo = ProjectModuleRepository(db)
         self.config_repo = SystemConfigRepository(db)
 
+    def _refresh_plane_client(self):
+        from app.core.config import settings
+        import logging
+        log = logging.getLogger(__name__)
+        resolved_key = self.config_repo.get_value("PLANE_API_KEY") or settings.PLANE_API_KEY
+        plane_client.reconfigure(
+            base_url=self.config_repo.get_value("PLANE_BASE_URL") or settings.PLANE_BASE_URL,
+            api_key=resolved_key,
+            workspace_slug=self.config_repo.get_value("PLANE_WORKSPACE_SLUG") or settings.PLANE_WORKSPACE_SLUG,
+            project_id=self.config_repo.get_value("PLANE_PROJECT_ID") or settings.PLANE_PROJECT_ID,
+        )
+        masked = f"{resolved_key[:12]}..." if resolved_key else "(VACÍO)"
+        log.debug(f"🔑 [PLANE] Cliente reconfigurado — token: {masked}")
+
     async def get_plane_config(self) -> Dict[str, str]:
         """Obtiene la configuración de Plane priorizando la BD sobre el .env"""
         from app.core.config import settings
@@ -26,15 +40,9 @@ class PlaneService:
     async def test_connection(self) -> bool:
         """Prueba la conexión con Plane usando la configuración actual"""
         try:
-            config = await self.get_plane_config()
-            # Actualizar el cliente con la config actual (si es necesario)
-            import httpx
-            headers = {"x-api-key": config["api_key"]}
-            url = f"{config['base_url'].rstrip('/')}/api/v1/workspaces/{config['workspace_slug']}/projects/{config['project_id']}/"
-            
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(url, headers=headers)
-                return response.status_code == 200
+            self._refresh_plane_client()
+            result = await plane_client.test_auth()
+            return result.get("authenticated", False)
         except Exception:
             return False
 
@@ -101,7 +109,7 @@ class PlaneService:
         return PlaneProjectStats(**analytics)
 
     async def get_recent_issues(self, limit: int = 15):
-        # Fetch directly from plane instead of DB to ensure REAL-TIME updates for Recent Activities
+        self._refresh_plane_client()
         import asyncio
         plane_issues, plane_states, plane_modules, raw_labels = await asyncio.gather(
             plane_client.fetch_issues(force_fresh=True),
@@ -201,8 +209,7 @@ class PlaneService:
     async def get_issues_by_module(self, module_name: str) -> Any:
         from app.schemas.plane import KanbanBoard, KanbanIssue
         import asyncio
-        
-        # Bypasseamos caché con TTL de 5s en fetch_issues
+        self._refresh_plane_client()
         plane_issues, plane_states, plane_modules, raw_labels = await asyncio.gather(
             plane_client.fetch_issues(force_fresh=True),
             plane_client.fetch_states(),

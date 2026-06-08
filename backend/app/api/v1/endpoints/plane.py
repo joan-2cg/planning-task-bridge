@@ -13,6 +13,11 @@ import logging
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+# ── Caché en memoria para check-updates (evita hammering a Plane API cada 8s) ──
+import time as _time
+_check_updates_cache: dict = {"latest": None, "ts": 0.0}
+_CHECK_UPDATES_TTL = 45  # segundos
+
 def _serialize_labels(labels_data):
     """
     Normaliza las etiquetas para que siempre sean una lista de objetos {name, color}.
@@ -107,7 +112,7 @@ async def get_kanban_board(
 @router.get("/modules")
 async def list_modules(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Client = Depends(get_db),
     sync_service: SyncService = Depends(get_sync_service)
 ):
     """Retorna todos los módulos con estadísticas"""
@@ -130,18 +135,21 @@ async def list_modules(
         state_list = state_repo.get_all()
         state_map = {s.id: s for s in state_list} if state_list else {}
         logger.debug(f"🔄 [STATES] {len(state_map)} estados en map")
-        
+
+        # Carga todas las issues en un solo query y las agrupa por module_id
+        issues_map = module_repo.get_issues_map()
+
         for m in modules:
             try:
-                issues = m.issues if m.issues is not None else []
+                issues = issues_map.get(m.id, [])
                 total = len(issues)
-                
+
                 completed = 0
                 for issue in issues:
                     state = state_map.get(issue.state_id)
                     if state and (state.group == 'completed' or state.name.upper() in ['CERTIFIED', 'CERTIFICADO', 'DONE']):
                         completed += 1
-                
+
                 progress = round((completed / total * 100), 1) if total > 0 else 0
                 
                 result.append({
@@ -182,22 +190,25 @@ async def list_modules(
 async def get_module_issues(
     module_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """Retorna issues de un módulo específico"""
     try:
         module_repo = ProjectModuleRepository(db)
         state_repo = ProjectStateRepository(db)
         
-        module = module_repo.get_with_issues(module_id)
+        module = module_repo.get_by_id(module_id)
         if not module:
             logger.warning(f"⚠️ [MODULES] Módulo no encontrado: {module_id}")
             raise HTTPException(status_code=404, detail="Módulo no encontrado")
-        
+
+        from app.repositories.plane import ProjectIssueRepository as _IssueRepo
+        module_issues = _IssueRepo(db).get_by_module(module_id)
+
         state_map = {s.id: {"name": s.name, "group": s.group} for s in state_repo.get_all()}
-        
+
         issues = []
-        for issue in module.issues:
+        for issue in module_issues:
             state_info = state_map.get(issue.state_id, {"name": "Unknown", "group": "backlog"})
             issues.append({
                 "id": issue.id,
@@ -219,7 +230,7 @@ async def get_module_issues(
                 "module": {"id": module.id, "name": module.name},
                 "issues": issues,
                 "total": len(issues),
-                "completed": sum(1 for i in issues if i["statusGroup"] == "completed")
+                "completed": sum(1 for i in issues if i.get("statusGroup") == "completed")
             }
         }
     except HTTPException:
@@ -232,30 +243,33 @@ async def get_module_issues(
 async def get_module_stats(
     module_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """Estadísticas detalladas de un módulo"""
     try:
         module_repo = ProjectModuleRepository(db)
         state_repo = ProjectStateRepository(db)
         
-        module = module_repo.get_with_issues(module_id)
+        module = module_repo.get_by_id(module_id)
         if not module:
             logger.warning(f"⚠️ [MODULES] Módulo no encontrado para stats: {module_id}")
             raise HTTPException(status_code=404, detail="Módulo no encontrado")
-        
+
+        from app.repositories.plane import ProjectIssueRepository as _IssueRepo2
+        module_issues_stats = _IssueRepo2(db).get_by_module(module_id)
+
         state_map = {s.id: s for s in state_repo.get_all()}
-        
+
         stats = {
-            "total": len(module.issues),
+            "total": len(module_issues_stats),
             "byState": {},
             "byPriority": {},
             "completed": 0,
             "inProgress": 0,
             "blocked": 0
         }
-        
-        for issue in module.issues:
+
+        for issue in module_issues_stats:
             state = state_map.get(issue.state_id)
             if state:
                 state_name = state.name
@@ -293,7 +307,7 @@ async def get_module_stats(
 @router.get("/debug/modules")
 async def debug_modules(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """
     Endpoint de DEBUG para diagnosticar problemas con módulos.
@@ -389,6 +403,8 @@ async def trigger_sync(
     try:
         logger.info("📡 [SYNC] Sincronización manual iniciada")
         await sync_service.sync_project_data()
+        # Invalidar caché de check-updates para que el siguiente poll sea fresco
+        _check_updates_cache["ts"] = 0.0
         return {
             "status": "success",
             "message": "Sincronización completada exitosamente.",
@@ -401,7 +417,7 @@ async def trigger_sync(
 @router.get("/check-updates")
 async def check_updates(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """
     Ligero polling para detectar si hay cambios recientes en Plane.
@@ -410,9 +426,16 @@ async def check_updates(
     try:
         from app.services.plane_client import plane_client
         from datetime import datetime
-        
+
         has_changes = False
-        latest_api_update_str = await plane_client.fetch_latest_update()
+        # Usar caché para no llamar a Plane API en cada poll del frontend
+        now = _time.time()
+        if _check_updates_cache["latest"] is not None and (now - _check_updates_cache["ts"]) < _CHECK_UPDATES_TTL:
+            latest_api_update_str = _check_updates_cache["latest"]
+        else:
+            latest_api_update_str = await plane_client.fetch_latest_update()
+            _check_updates_cache["latest"] = latest_api_update_str
+            _check_updates_cache["ts"] = now
         
         if latest_api_update_str:
             api_date = datetime.fromisoformat(latest_api_update_str.replace("Z", "+00:00")).replace(tzinfo=None)
@@ -444,7 +467,7 @@ async def check_updates(
 @router.get("/tasks-by-module")
 async def get_tasks_by_module(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Client = Depends(get_db),
     plane_service: PlaneService = Depends(get_plane_service)
 ):
     """
@@ -487,25 +510,22 @@ async def get_tasks_by_module(
             
             state_list = state_repo.get_all()
             state_map = {s.id: s for s in state_list} if state_list else {}
-            
+
         except Exception as repo_err:
             logger.error(f"❌ Error obteniendo repos: {repo_err}", exc_info=True)
             raise HTTPException(status_code=500, detail=f"Error BD: {str(repo_err)}")
-        
+
+        # Carga todas las issues en un solo query y las agrupa por module_id
+        issues_map_tbm = module_repo.get_issues_map()
+
         result_modules = []
         total_tasks = 0
-        
+
         for module in modules:
             try:
                 logger.debug(f"Procesando módulo: {module.id}")
-                
-                # Obtener tareas con try-catch
-                tasks = []
-                try:
-                    tasks = list(module.issues) if hasattr(module, 'issues') and module.issues else []
-                except Exception as task_err:
-                    logger.warning(f"⚠️ Error obteniendo issues para módulo {module.id}: {task_err}")
-                    tasks = []
+
+                tasks = issues_map_tbm.get(module.id, [])
                 
                 # Calcular completadas con método centralizado
                 completed = 0
@@ -536,8 +556,13 @@ async def get_tasks_by_module(
                             "startDate": task.start_date.replace(tzinfo=timezone.utc).isoformat() if hasattr(task, 'start_date') and task.start_date else None,
                             "dueDate": task.due_date.replace(tzinfo=timezone.utc).isoformat() if hasattr(task, 'due_date') and task.due_date else None,
                             "state": state_obj.name if state_obj else "Unknown",
-                            "state_id": getattr(task, 'state_id', None),
-                            "assignees": getattr(task, 'assignees', None) or [],
+                            "stateId": getattr(task, 'state_id', None),
+                            "statusGroup": state_obj.group if state_obj else "backlog",
+                            "assignees": [
+                                (a.get("display_name") or a.get("email") or str(a))
+                                if isinstance(a, dict) else str(a)
+                                for a in (getattr(task, 'assignees', None) or [])
+                            ],
                             "updatedAt": task.updated_at_plane.replace(tzinfo=timezone.utc).isoformat() if hasattr(task, 'updated_at_plane') and task.updated_at_plane else None
                         }
                         tasks_data.append(task_data)
@@ -584,7 +609,7 @@ async def get_tasks_filtered(
     cycle_id: Optional[str] = None,
     label: Optional[str] = None,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """
     Retorna tareas filtradas por priority, cycle_id, labels.
@@ -611,23 +636,31 @@ async def get_tasks_filtered(
             modules = module_repo.get_all()
         
         state_map = {s.id: s for s in state_repo.get_all()}
-        
+
+        # Carga todas las issues en un solo query y las agrupa por module_id
+        from app.repositories.plane import ProjectIssueRepository as _IssueRepoFilter
+        issues_map_filter = module_repo.get_issues_map()
+
         result_modules = []
         total_tasks = 0
-        
+
         for module in modules:
             # Filtrar tareas de este módulo
-            filtered_tasks = list(module.issues)
-            
+            filtered_tasks = list(issues_map_filter.get(module.id, []))
+
             # Aplicar filtros (AND logic)
             if priority:
                 filtered_tasks = [t for t in filtered_tasks if t.priority == priority]
-            
+
             if cycle_id:
                 filtered_tasks = [t for t in filtered_tasks if hasattr(t, 'cycle_id') and t.cycle_id == cycle_id]
-            
+
             if label:
-                filtered_tasks = [t for t in filtered_tasks if label in (t.labels or [])]
+                # labels es lista de dicts {name, color}
+                filtered_tasks = [
+                    t for t in filtered_tasks
+                    if any((l.get("name") if isinstance(l, dict) else l) == label for l in (t.labels or []))
+                ]
             
             # Calcular completadas con validación mejorada
             completed = 0
@@ -656,8 +689,13 @@ async def get_tasks_filtered(
                     "startDate": task.start_date.replace(tzinfo=timezone.utc).isoformat() if task.start_date else None,
                     "dueDate": task.due_date.replace(tzinfo=timezone.utc).isoformat() if task.due_date else None,
                     "state": state.name if state else "Unknown",
-                    "state_id": task.state_id,
-                    "assignees": task.assignees or [],
+                    "stateId": task.state_id,
+                    "statusGroup": state.group if state else "backlog",
+                    "assignees": [
+                        (a.get("display_name") or a.get("email") or str(a))
+                        if isinstance(a, dict) else str(a)
+                        for a in (task.assignees or [])
+                    ],
                     "updatedAt": task.updated_at_plane.replace(tzinfo=timezone.utc).isoformat() if task.updated_at_plane else None
                 })
             
@@ -702,7 +740,7 @@ async def get_tasks_filtered(
 @router.get("/filter-options")
 async def get_filter_options(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Client = Depends(get_db),
     plane_service: PlaneService = Depends(get_plane_service)
 ):
     """
@@ -752,7 +790,7 @@ async def get_filter_options(
 @router.get("/config")
 async def get_system_config(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """Retorna la configuración actual del sistema"""
     try:
@@ -767,7 +805,7 @@ async def get_system_config(
 async def update_plane_config(
     config_update: PlaneConfigUpdate,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Client = Depends(get_db)
 ):
     """Actualiza la configuración de conexión a Plane"""
     try:
@@ -797,6 +835,42 @@ async def test_plane_connection(
         return {"status": "success", "connected": success}
     except Exception as e:
         return {"status": "error", "connected": False, "message": str(e)}
+
+
+@router.get("/config/auth-probe")
+async def probe_plane_auth(
+    current_user: User = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """
+    Diagnóstico completo: prueba todos los métodos de auth posibles con el token actual.
+    Útil para identificar si el token es inválido o si solo cambia el header.
+    """
+    from app.services.plane_client import plane_client
+    from app.repositories.plane import SystemConfigRepository
+    from app.core.config import settings
+
+    cfg = SystemConfigRepository(db)
+    resolved_key = cfg.get_value("PLANE_API_KEY") or settings.PLANE_API_KEY
+    resolved_url = cfg.get_value("PLANE_BASE_URL") or settings.PLANE_BASE_URL
+    resolved_ws = cfg.get_value("PLANE_WORKSPACE_SLUG") or settings.PLANE_WORKSPACE_SLUG
+    resolved_pid = cfg.get_value("PLANE_PROJECT_ID") or settings.PLANE_PROJECT_ID
+
+    plane_client.reconfigure(
+        base_url=resolved_url,
+        api_key=resolved_key,
+        workspace_slug=resolved_ws,
+        project_id=resolved_pid,
+    )
+
+    result = await plane_client.test_auth()
+    result["config_source"] = {
+        "api_key_from_firestore": cfg.get_value("PLANE_API_KEY") is not None,
+        "base_url": resolved_url,
+        "workspace": resolved_ws,
+        "project_id": resolved_pid,
+    }
+    return {"status": "success", "data": result}
 
 
 # ─────────────────────────────────────────────────────────────────

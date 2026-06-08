@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, RefreshCw, Grid3x3, LayoutGrid, Tag } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Loader2, RefreshCw, Grid3x3, LayoutGrid } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLocation } from 'react-router-dom';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
@@ -10,7 +10,6 @@ import ModuleCard from '../components/dashboard/ModuleCard';
 import ModuleKanban from '../components/dashboard/ModuleKanban';
 import ModuleAccordion from '../components/dashboard/ModuleAccordion';
 import FilteredTaskCard from '../components/dashboard/FilteredTaskCard';
-import TagFilter from '../components/dashboard/TagFilter';
 import LabelAchievements from '../components/dashboard/LabelAchievements';
 import { LabelItem } from '../api/plane';
 
@@ -33,7 +32,7 @@ const ModulesPage: React.FC = () => {
 
     // Security Guards for Navigation
     const [isNavigating, setIsNavigating] = useState(false);
-    const navTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+    const navTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Fail-safe: Si la navegación se queda bloqueada por más de 1.5s, resetearla
     useEffect(() => {
@@ -170,8 +169,8 @@ const ModulesPage: React.FC = () => {
 
     useAutoRefresh({
         enabled: !loading && !syncing && !isNavigating,
-        localRefreshMs: 20000, // Very fast local refresh
-        planeCheckMs: 8000,    // Extreme plane checking (8s)
+        localRefreshMs: 90_000,  // Refresco local silencioso cada 90s
+        planeCheckMs: 60_000,    // Check de cambios en Plane cada 60s (respetar el caché de 45s del backend)
         onLocalRefresh: () => fetchData(false),
         onAutoSync: handleAutoSync,
         checkUpdates: planeService.checkUpdates,
@@ -248,20 +247,13 @@ const ModulesPage: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Logros por etiqueta + Filtro — solo en vista grid */}
+                {/* Logros por etiqueta — Ciclo Actual */}
                 {!loading && viewMode === 'grid' && (
-                    <div className="space-y-4">
-                        <LabelAchievements
-                            availableLabels={availableLabels}
-                            selectedLabel={selectedLabel}
-                            onSelectLabel={setSelectedLabel}
-                        />
-                        <TagFilter
-                            availableLabels={availableLabels}
-                            selectedLabel={selectedLabel}
-                            onSelectLabel={setSelectedLabel}
-                        />
-                    </div>
+                    <LabelAchievements
+                        availableLabels={availableLabels}
+                        selectedLabel={selectedLabel}
+                        onSelectLabel={setSelectedLabel}
+                    />
                 )}
 
                 {/* Content - Deterministic Navigation with Persistent Cache */}

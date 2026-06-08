@@ -108,6 +108,28 @@ class ProjectModuleRepository:
         doc = self.col.document(module_id).get()
         return ProjectModule.from_firestore(doc.id, doc.to_dict()) if doc.exists else None
 
+    def get_with_issues(self, module_id: str) -> Optional[ProjectModule]:
+        """Retorna el módulo con su lista de issues (ProjectIssue) populada."""
+        module = self.get_by_id(module_id)
+        if not module:
+            return None
+        issue_repo = ProjectIssueRepository(self.db)
+        module._issues = issue_repo.get_by_module(module_id)
+        return module
+
+    def get_issues_map(self) -> dict:
+        """
+        Retorna un dict {module_id: [ProjectIssue, ...]} para todos los módulos.
+        Una sola iteración sobre la colección de issues — evita N+1 queries.
+        """
+        issue_repo = ProjectIssueRepository(self.db)
+        all_issues = issue_repo.get_all()
+        issues_map: dict = {}
+        for issue in all_issues:
+            for mid in (issue.module_ids or []):
+                issues_map.setdefault(mid, []).append(issue)
+        return issues_map
+
     def create_or_update(self, module_data: dict) -> ProjectModule:
         module_id = module_data.get("id")
         payload = {k: v for k, v in module_data.items() if k != "id"}

@@ -21,22 +21,44 @@ async def lifespan(app: FastAPI):
 
     db = init_firestore()
 
-    # Sembrar config de Plane si no existe
+    # Sincronizar config de Plane desde .env → Firestore en cada arranque.
+    # Esto garantiza que un token actualizado en .env siempre se aplique.
+    # El endpoint PATCH /config/plane puede sobrescribir valores individuales después.
     config_repo = SystemConfigRepository(db)
     try:
-        if not config_repo.get_all():
-            logger.info("🌱 Sembrando configuración inicial desde .env...")
-            for key, value, desc in [
-                ("PLANE_BASE_URL", settings.PLANE_BASE_URL, "URL base de Plane"),
-                ("PLANE_API_KEY", settings.PLANE_API_KEY, "API Key de Plane"),
-                ("PLANE_WORKSPACE_SLUG", settings.PLANE_WORKSPACE_SLUG, "Workspace Slug"),
-                ("PLANE_PROJECT_ID", settings.PLANE_PROJECT_ID, "Project ID"),
-            ]:
-                if value:
-                    config_repo.set_config(key, value, desc)
-            logger.info("✅ Configuración sembrada.")
+        plane_env_config = [
+            ("PLANE_BASE_URL",       settings.PLANE_BASE_URL,       "URL base de Plane"),
+            ("PLANE_API_KEY",        settings.PLANE_API_KEY,        "API Key de Plane"),
+            ("PLANE_WORKSPACE_SLUG", settings.PLANE_WORKSPACE_SLUG, "Workspace Slug"),
+            ("PLANE_PROJECT_ID",     settings.PLANE_PROJECT_ID,     "Project ID"),
+        ]
+        for key, value, desc in plane_env_config:
+            if value:
+                config_repo.set_config(key, value, desc)
+        logger.info("✅ Config de Plane sincronizada desde .env a Firestore.")
     except Exception as e:
-        logger.error(f"❌ Error sembrando configuración: {e}")
+        logger.error(f"❌ Error sincronizando config de Plane: {e}")
+
+    # Validar conexión con Plane al arrancar
+    try:
+        from app.services.plane_client import plane_client
+        plane_client.reconfigure(
+            base_url=settings.PLANE_BASE_URL,
+            api_key=settings.PLANE_API_KEY,
+            workspace_slug=settings.PLANE_WORKSPACE_SLUG,
+            project_id=settings.PLANE_PROJECT_ID,
+        )
+        auth_result = await plane_client.test_auth()
+        if auth_result["authenticated"]:
+            logger.info(f"✅ [PLANE] Conectado correctamente usando header: {auth_result['working_method']}")
+        else:
+            logger.error(
+                "❌ [PLANE] No se pudo autenticar con ningún método. "
+                f"Token usado: {auth_result['token_masked']}. "
+                "Verifica PLANE_API_KEY en .env o en Plane → Perfil → API Tokens."
+            )
+    except Exception as e:
+        logger.warning(f"⚠️ [PLANE] Validación de conexión falló al arrancar: {e}")
 
     # Sembrar / sincronizar usuario administrador
     user_repo = UserRepository(db)

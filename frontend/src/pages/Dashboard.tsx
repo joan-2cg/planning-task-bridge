@@ -1,14 +1,14 @@
 import React, { useEffect, useState, useCallback, Component } from 'react';
 import { motion } from 'framer-motion';
-import { RefreshCw, Clock } from 'lucide-react';
+import { RefreshCw, Clock, Trophy, ChevronRight, Target, TrendingUp } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useNavigate } from 'react-router-dom';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { planeService, PlaneStats, RecentIssue } from '../api/plane';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import StatsGrid from '../components/dashboard/StatsGrid';
 import ActivityTable from '../components/dashboard/ActivityTable';
 import DistributionChart from '../components/dashboard/DistributionChart';
-import AchievementsPanel from '../components/dashboard/AchievementsPanel';
 
 class ErrorBoundary extends Component<{children: React.ReactNode}, {hasError: boolean}> {
   constructor(props: any) { super(props); this.state = { hasError: false }; }
@@ -24,6 +24,7 @@ let dashboardStatsCache: PlaneStats | null = null;
 let dashboardIssuesCache: RecentIssue[] = [];
 
 const DashboardPage: React.FC = () => {
+    const navigate = useNavigate();
     const [stats, setStats] = useState<PlaneStats | null>(dashboardStatsCache);
     const [recentIssues, setRecentIssues] = useState<RecentIssue[]>(dashboardIssuesCache);
     const [loading, setLoading] = useState(!dashboardStatsCache);
@@ -193,14 +194,39 @@ const DashboardPage: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Logros Inteligentes */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                    <div className="lg:col-span-12">
-                        <ErrorBoundary>
-                            <AchievementsPanel onSyncCompleted={() => fetchData(false)} />
-                        </ErrorBoundary>
+                {/* Logros — preview card */}
+                <motion.button
+                    onClick={() => navigate('/achievements')}
+                    whileHover={{ scale: 1.005 }}
+                    whileTap={{ scale: 0.998 }}
+                    className="w-full text-left glass-panel rounded-2xl border border-white/10 hover:border-premium-blue/30 p-6 transition-all group"
+                >
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                            <div className="p-3 bg-amber-500/15 rounded-xl border border-amber-500/20 group-hover:bg-amber-500/20 transition-colors">
+                                <Trophy size={22} className="text-amber-400" />
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest mb-0.5">Módulo de Inteligencia</p>
+                                <h3 className="text-lg font-black text-white">Logros del Proyecto</h3>
+                                <p className="text-xs text-white/40 mt-0.5">Análisis IA por ciclo — corto, mediano y largo plazo</p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-6">
+                            <div className="hidden md:flex items-center gap-6">
+                                <div className="flex items-center gap-2 text-emerald-400">
+                                    <Target size={14} />
+                                    <span className="text-[10px] font-black uppercase tracking-wider">Ciclo actual</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-indigo-400">
+                                    <TrendingUp size={14} />
+                                    <span className="text-[10px] font-black uppercase tracking-wider">Proyección</span>
+                                </div>
+                            </div>
+                            <ChevronRight size={18} className="text-white/20 group-hover:text-premium-blue group-hover:translate-x-1 transition-all" />
+                        </div>
                     </div>
-                </div>
+                </motion.button>
             </div>
         </DashboardLayout>
     );

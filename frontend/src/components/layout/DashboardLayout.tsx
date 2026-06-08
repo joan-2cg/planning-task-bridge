@@ -1,5 +1,5 @@
 import React, { ReactNode, useState } from 'react';
-import { LayoutDashboard, Layers, Settings as SettingsIcon, LogOut, Menu, X, ShieldCheck, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, Layers, Settings as SettingsIcon, LogOut, Menu, X, ShieldCheck, BarChart3, Trophy } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../hooks/useAuth';
@@ -18,6 +18,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const menuItems = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
     { icon: Layers, label: 'Módulos Legales', path: '/modules' },
+    { icon: Trophy, label: 'Logros', path: '/achievements' },
     { icon: BarChart3, label: 'Analítica', path: '/analytics' },
     { icon: SettingsIcon, label: 'Configuración', path: '/settings' },
   ];

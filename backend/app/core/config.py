@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     FIREBASE_PROJECT_ID: str = "gjd-monitor-v2-0"
 
     # Gemini API (para narrativa de logros)
-    GEMINI_API_KEY: str = "AIzaSyBFGP6Fzp-T-dm8WxMqST9ZCQ8RZX7CkkU"
+    GEMINI_API_KEY: str = ""
 
     # Plane API
     PLANE_BASE_URL: str = ""

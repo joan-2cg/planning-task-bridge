@@ -244,7 +244,9 @@ export const planeService = {
   },
   
   syncData: async () => {
-    const response = await api.post<{ status: string; message: string }>('plane/sync');
+    const response = await api.post<{ status: string; message: string }>('plane/sync', {}, {
+      timeout: 120000,
+    });
     return response.data;
   },
 

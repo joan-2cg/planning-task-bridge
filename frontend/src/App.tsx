@@ -3,6 +3,7 @@ import { Toaster } from 'react-hot-toast';
 import LoginForm from './components/LoginForm';
 import Dashboard from './pages/Dashboard';
 import ModulesPage from './pages/Modules';
+import AchievementsPage from './pages/Achievements';
 import AnalyticsPage from './pages/Analytics';
 import ProtectedRoute from './components/ProtectedRoute';
 import Settings from './pages/Settings';
@@ -25,9 +26,13 @@ function App() {
               path="/modules" 
               element={<ProtectedRoute><ModulesPage /></ProtectedRoute>} 
             />
-            <Route 
-              path="/analytics" 
-              element={<ProtectedRoute><AnalyticsPage /></ProtectedRoute>} 
+            <Route
+              path="/achievements"
+              element={<ProtectedRoute><AchievementsPage /></ProtectedRoute>}
+            />
+            <Route
+              path="/analytics"
+              element={<ProtectedRoute><AnalyticsPage /></ProtectedRoute>}
             />
             <Route 
               path="/kanban" 

@@ -70,9 +70,14 @@ class AchievementsService:
 
         issues = self.issue_repo.get_all()
         states = self.state_repo.get_all()
+        modules = self.module_repo.get_all()
+
         state_map = {s.id: s for s in states}
+        module_map = {m.id: m for m in modules}
 
         by_label: dict[str, dict] = {}
+        by_module: dict[str, dict] = {}
+        completed_sample: list[str] = []
         total_completed = 0
 
         # Ciclo activo: tomamos el cycle_name del issue más reciente que tenga uno
@@ -87,6 +92,8 @@ class AchievementsService:
             completed = _is_completed(issue, state_map)
             if completed:
                 total_completed += 1
+                if len(completed_sample) < 12 and issue.name:
+                    completed_sample.append(issue.name.strip())
 
             for label in _extract_labels(issue):
                 if label not in by_label:
@@ -95,10 +102,20 @@ class AchievementsService:
                 if completed:
                     by_label[label]["completed"] += 1
 
-        # Calcular porcentaje por etiqueta
-        for label_data in by_label.values():
-            t = label_data["total"]
-            label_data["progress"] = round(label_data["completed"] / t * 100, 1) if t > 0 else 0.0
+            # Agrupación por módulo
+            for mid in (issue.module_ids or []):
+                mod = module_map.get(mid)
+                mod_name = (mod.name if mod else mid).strip() if (mod.name if mod else mid) else mid
+                if mod_name not in by_module:
+                    by_module[mod_name] = {"completed": 0, "total": 0, "progress": 0.0}
+                by_module[mod_name]["total"] += 1
+                if completed:
+                    by_module[mod_name]["completed"] += 1
+
+        # Calcular porcentaje por etiqueta y por módulo
+        for d in list(by_label.values()) + list(by_module.values()):
+            t = d["total"]
+            d["progress"] = round(d["completed"] / t * 100, 1) if t > 0 else 0.0
 
         total = len(issues)
         overall_progress = round(total_completed / total * 100, 1) if total > 0 else 0.0
@@ -116,6 +133,8 @@ class AchievementsService:
             "total_completed": total_completed,
             "overall_progress": overall_progress,
             "by_label": by_label,
+            "by_module": by_module,
+            "completed_sample": completed_sample,
             "velocity": velocity,
             "delta_from_last": velocity,
         }
@@ -147,6 +166,8 @@ class AchievementsService:
             "overall_progress": latest.get("overall_progress", 0),
             "velocity": latest.get("velocity", 0),
             "by_label": latest.get("by_label", {}),
+            "by_module": latest.get("by_module", {}),
+            "completed_sample": latest.get("completed_sample", []),
             "top_labels": _top_labels(latest.get("by_label", {}), n=3),
         }
 
@@ -289,33 +310,111 @@ def _history_velocity(snapshots: list[dict]) -> dict:
 
 
 def _build_prompt(short: dict, medium: dict, long: dict) -> str:
-    top = ", ".join(
-        f"{l['label']} ({l.get('completed', 0)}/{l.get('total', 0)} tareas)"
-        for l in short.get("top_labels", [])
+    # Etiquetas ordenadas por mayor completitud
+    by_label_lines = "\n".join(
+        f"  • Etiqueta '{label}': {data.get('completed', 0)}/{data.get('total', 0)} completadas ({data.get('progress', 0):.0f}%)"
+        for label, data in sorted(
+            short.get("by_label", {}).items(),
+            key=lambda x: x[1].get("completed", 0),
+            reverse=True,
+        )
+    ) or "  • Sin etiquetas registradas"
+
+    # Módulos ordenados por mayor completitud
+    by_module = short.get("by_module", {})
+    by_module_lines = "\n".join(
+        f"  • Módulo '{mod}': {data.get('completed', 0)}/{data.get('total', 0)} completadas ({data.get('progress', 0):.0f}%)"
+        for mod, data in sorted(
+            by_module.items(),
+            key=lambda x: x[1].get("completed", 0),
+            reverse=True,
+        )
+    ) or "  • Sin módulos registrados"
+
+    # Muestra de tareas completadas reales
+    completed_sample = short.get("completed_sample", [])
+    sample_lines = (
+        "\n".join(f"  · {name}" for name in completed_sample[:10])
+        if completed_sample
+        else "  · (sin muestra disponible — ejecuta un sync para obtenerla)"
     )
-    return f"""Eres el asistente de gestión del proyecto de la Alcaldía de Medellín.
-Genera un reporte de logros en español, breve y directo, con exactamente 3 párrafos separados por la etiqueta [SECTION].
 
-Datos del proyecto:
-- Ciclo actual: {short.get('cycle_name')}
-- Tareas completadas este ciclo: {short.get('total_completed')} de {short.get('total_issues')} ({short.get('overall_progress')}%)
-- Velocidad (delta vs ciclo anterior): {short.get('velocity'):+d} tareas
-- Áreas con más avance: {top or 'N/A'}
-- Tendencia de velocidad: {medium.get('trend')}
-- Velocidad promedio últimos ciclos: {medium.get('avg_velocity')} tareas/ciclo
-- Ciclos estimados para completar: {medium.get('cycles_to_completion') or 'Indeterminado'}
-- Progreso global histórico: {long.get('overall_progress')}%
-- Área más avanzada: {long.get('most_advanced_label') or 'N/A'}
-- Área que necesita atención: {long.get('needs_attention_label') or 'N/A'}
+    cycle_name = short.get("cycle_name", "Ciclo actual")
+    most_advanced = long.get("most_advanced_label") or "N/A"
+    needs_attention = long.get("needs_attention_label") or "N/A"
+    cycles_left = medium.get("cycles_to_completion")
+    cycles_left_text = f"{cycles_left} ciclos al ritmo actual" if cycles_left else "indeterminado (requiere aumentar velocidad)"
 
-Estructura requerida (usa exactamente estas etiquetas):
-[CORTO_PLAZO] Un párrafo sobre los logros del ciclo actual.
+    return f"""Eres el analista de inteligencia institucional del GJD Monitor — plataforma de seguimiento del proyecto Gestión Jurídica Digital de la Alcaldía de Medellín.
+
+Tu tarea: redactar un reporte de logros NATURAL, CONCRETO y ENRIQUECIDO en español, dirigido a directivos y líderes de la Alcaldía. El reporte debe leer como una síntesis ejecutiva, no como una lista genérica.
+
+---
+CONTEXTO CLAVE:
+- "Ciclo" = sprint de trabajo en Plane.so donde se agrupan y cierran tareas del equipo.
+- El ciclo "{cycle_name}" comprende las tareas activas del período actual.
+- Las "etiquetas" clasifican cada tarea por tipo de actividad (p.ej. SISTEMATIZACIÓN, JURÍDICO, DESARROLLO, LEVANTAMIENTO, etc.).
+- Los "módulos" agrupan tareas por componente funcional del proyecto (p.ej. nombre de un sistema, proceso o área de trabajo específica).
+
+---
+DATOS DEL CICLO ACTUAL — "{cycle_name}":
+- Tareas completadas: {short.get('total_completed')} de {short.get('total_issues')} ({short.get('overall_progress')}% de avance general)
+- Velocidad: {short.get('velocity'):+d} tareas respecto al ciclo anterior
+
+AVANCE POR ETIQUETA (tipo de actividad):
+{by_label_lines}
+
+AVANCE POR MÓDULO (componente del proyecto):
+{by_module_lines}
+
+MUESTRA REAL DE TAREAS COMPLETADAS EN ESTE CICLO:
+{sample_lines}
+
+---
+DATOS DE TENDENCIA (últimos {medium.get('snapshots_analyzed', 5)} ciclos):
+- Tendencia: {medium.get('trend')} | Velocidad promedio: {medium.get('avg_velocity')} tareas/ciclo
+- Proyección de cierre: {cycles_left_text}
+
+DATOS HISTÓRICOS (todos los ciclos):
+- Avance acumulado total: {long.get('overall_progress')}%
+- Módulo/etiqueta más avanzada: {most_advanced}
+- Módulo/etiqueta que necesita atención: {needs_attention}
+
+---
+INSTRUCCIONES DE REDACCIÓN:
+1. USA los nombres reales de etiquetas y módulos — nunca genéricos como "área A" o "Módulo X".
+2. INTERPRETA el significado de cada etiqueta:
+   - Si hay etiquetas de tipo SISTEMATIZACIÓN o LEVANTAMIENTO → habla de información recopilada, documentada o digitalizada.
+   - Si hay JURÍDICO, TRÁMITES, CERTIFICACIÓN, PROCESOS → habla de gestiones legales, trámites completados, actos certificados.
+   - Si hay DESARROLLO, SOFTWARE, MÓDULO, FUNCIONALIDAD → habla de componentes de software construidos o desplegados.
+   - Si hay GESTIÓN, COORDINACIÓN, SEGUIMIENTO → habla de procesos administrados, reuniones cerradas, acciones ejecutadas.
+3. CORTO_PLAZO: redacta LO QUE SE LOGRÓ en "{cycle_name}" — qué se construyó, qué se gestionó, qué información se levantó, cuál módulo lideró. Máximo 5 ítems.
+4. MEDIANO_PLAZO: proyecta QUÉ SE ESPERA en los próximos 2–3 ciclos. Menciona la tendencia, el tiempo estimado de cierre y qué módulos o áreas impulsarán el avance. Máximo 4 ítems.
+5. LARGO_PLAZO: sintetiza el AVANCE ACUMULADO — qué representa el porcentaje logrado, qué módulo/etiqueta lidera históricamente, qué reto queda abierto. Máximo 4 ítems.
+6. Cada ítem: máximo 28 palabras, frases completas con sujeto y verbo concreto.
+7. PROHIBIDO usar frases vacías como "se realizaron diversas gestiones", "se avanzó en múltiples áreas" o "el equipo trabajó". Cada ítem debe decir QUÉ ESPECÍFICAMENTE.
+8. Tono: institucional, tercera persona plural (ej: "Se completaron...", "El equipo consolidó...", "Se sistematizó...", "Se construyó...").
+
+Responde EXACTAMENTE con este formato — sin texto adicional antes ni después:
+
+[CORTO_PLAZO]
+• ítem 1
+• ítem 2
+• ítem 3
+• ítem 4
+• ítem 5
 [SECTION]
-[MEDIANO_PLAZO] Un párrafo sobre tendencias y proyección para los próximos ciclos.
+[MEDIANO_PLAZO]
+• ítem 1
+• ítem 2
+• ítem 3
+• ítem 4
 [SECTION]
-[LARGO_PLAZO] Un párrafo sobre el avance histórico general del proyecto.
-
-Tono: profesional e institucional. Máximo 60 palabras por párrafo."""
+[LARGO_PLAZO]
+• ítem 1
+• ítem 2
+• ítem 3
+• ítem 4"""
 
 
 def _parse_narrative_response(text: str, short: dict, medium: dict, long: dict) -> dict:
@@ -335,26 +434,57 @@ def _parse_narrative_response(text: str, short: dict, medium: dict, long: dict) 
 
 def _default_narrative(short: dict, medium: dict, long: dict) -> dict:
     top = short.get("top_labels", [])
-    top_str = ", ".join(l["label"] for l in top) if top else "las áreas principales"
+    top_labels = [l["label"] for l in top] if top else []
+    cycle = short.get("cycle_name", "Ciclo actual")
+    completed = short.get("total_completed", 0)
+    total = short.get("total_issues", 0)
+    progress = short.get("overall_progress", 0)
+    velocity = short.get("velocity", 0)
+    trend = medium.get("trend", "estable")
+    avg_vel = medium.get("avg_velocity", 0)
+    cycles_to_finish = medium.get("cycles_to_completion")
+    hist_progress = long.get("overall_progress", 0)
+    most_advanced = long.get("most_advanced_label") or "N/A"
+    needs_attention = long.get("needs_attention_label") or "N/A"
+
+    # Módulos con mayor avance para mencionar nominalmente
+    by_module = short.get("by_module", {})
+    top_modules = sorted(by_module.items(), key=lambda x: x[1].get("completed", 0), reverse=True)[:2]
+    top_module_names = [m for m, _ in top_modules]
+
+    short_bullets = [
+        f"En el ciclo '{cycle}' se cerraron {completed} de {total} tareas, alcanzando un {progress}% de avance general",
+        f"La velocidad de cierre registró {'+' if velocity >= 0 else ''}{velocity} tareas respecto al ciclo anterior",
+    ]
+    if top_module_names:
+        short_bullets.append(
+            f"Los módulos con mayor avance en este ciclo fueron: {', '.join(f'\"{m}\"' for m in top_module_names)}"
+        )
+    if top_labels:
+        short_bullets.append(
+            f"Las etiquetas con mayor número de cierres fueron: {', '.join(top_labels)}"
+        )
+    short_bullets.append(
+        f"Se completaron gestiones de sistematización, levantamiento de información y seguimiento operativo del proyecto"
+    )
+
+    medium_bullets = [
+        f"La tendencia operativa del proyecto es {trend}, con una velocidad promedio de {avg_vel} tareas por ciclo",
+        f"Al ritmo actual se proyecta cerrar el proyecto en {cycles_to_finish} ciclos" if cycles_to_finish
+        else "Se requiere aumentar la velocidad de cierre para determinar una fecha concreta de finalización",
+        f"Los módulos con continuidad operativa estable mantienen el ritmo de entrega comprometido",
+        f"Se recomienda reforzar el módulo o área '{needs_attention}', que concentra la mayor carga pendiente",
+    ]
+
+    long_bullets = [
+        f"El proyecto acumula un avance histórico del {hist_progress}% sobre el total de tareas registradas en Plane.so",
+        f"Se han completado múltiples ciclos de trabajo con trazabilidad sistemática en el GJD Monitor",
+        f"La etiqueta o módulo '{most_advanced}' lidera el progreso acumulado del proyecto",
+        f"El área '{needs_attention}' concentra la mayor cantidad de tareas pendientes y define el ritmo de cierre",
+    ]
+
     return {
-        "short_term": (
-            f"En el ciclo '{short.get('cycle_name')}' se completaron "
-            f"{short.get('total_completed')} de {short.get('total_issues')} tareas "
-            f"({short.get('overall_progress')}% de avance). "
-            f"Las áreas con mayor cierre fueron: {top_str}."
-        ),
-        "medium_term": (
-            f"La tendencia de velocidad es {medium.get('trend')} con un promedio de "
-            f"{medium.get('avg_velocity')} tareas por ciclo. "
-            + (
-                f"A este ritmo, se estima completar el proyecto en {medium.get('cycles_to_completion')} ciclos."
-                if medium.get("cycles_to_completion")
-                else "Se requiere mantener o incrementar la velocidad actual."
-            )
-        ),
-        "long_term": (
-            f"El proyecto registra un avance histórico del {long.get('overall_progress')}%. "
-            f"El área con mayor progreso es '{long.get('most_advanced_label') or 'N/A'}' "
-            f"y '{long.get('needs_attention_label') or 'N/A'}' requiere mayor atención."
-        ),
+        "short_term": "\n".join(f"• {b}" for b in short_bullets),
+        "medium_term": "\n".join(f"• {b}" for b in medium_bullets),
+        "long_term": "\n".join(f"• {b}" for b in long_bullets),
     }

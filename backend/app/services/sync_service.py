@@ -10,6 +10,7 @@ from app.repositories.plane import (
     ProjectModuleRepository,
     SystemConfigRepository,
 )
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,21 @@ class SyncService:
     ):
         sync_start_time = datetime.utcnow()
         logger.info("🚀 [SYNC] Iniciando sincronización completa con Firestore...")
+
+        # Recargar config desde Firestore; si el valor existe pero está vacío, usar .env como fallback
+        cfg_repo = SystemConfigRepository(self.db)
+        resolved_key = cfg_repo.get_value("PLANE_API_KEY") or settings.PLANE_API_KEY
+        resolved_url = cfg_repo.get_value("PLANE_BASE_URL") or settings.PLANE_BASE_URL
+        resolved_ws = cfg_repo.get_value("PLANE_WORKSPACE_SLUG") or settings.PLANE_WORKSPACE_SLUG
+        resolved_pid = cfg_repo.get_value("PLANE_PROJECT_ID") or settings.PLANE_PROJECT_ID
+        plane_client.reconfigure(
+            base_url=resolved_url,
+            api_key=resolved_key,
+            workspace_slug=resolved_ws,
+            project_id=resolved_pid,
+        )
+        masked = f"{resolved_key[:12]}..." if resolved_key else "(VACÍO)"
+        logger.info(f"🔑 [SYNC] Config recargada — token: {masked}, workspace: {plane_client.workspace}, project: {plane_client.project_id}")
 
         # Limpiar caché del cliente Plane
         try:
